@@ -1,0 +1,23 @@
+{
+  "name": "playwright-qa-sync-tool",
+  "version": "1.0.0",
+  "description": "A QA automation tool that keeps Playwright tests in sync with a Requirements Document.",
+  "main": "qa-sync-tool/index.ts",
+  "scripts": {
+    "start": "ts-node qa-sync-tool/index.ts",
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:report": "playwright show-report"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "dotenv": "^16.4.5",
+    "mammoth": "^1.12.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^20.11.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3"
+  }
+}

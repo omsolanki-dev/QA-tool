@@ -1,0 +1,8 @@
+node_modules/
+.env
+playwright-report/
+test-results/
+scratch/
+qa-sync-tool/scratch_test_key.ts
+.DS_Store
+*.local

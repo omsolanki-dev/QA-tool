@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as mammoth from 'mammoth';
 import * as dotenv from 'dotenv';
+import * as crypto from 'crypto';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 dotenv.config();
@@ -10,7 +11,35 @@ export interface Requirement {
   id: string; // e.g. "R1"
   title: string;
   description: string;
+  goal?: string;
+  expectedResult?: string;
   rawText: string;
+  fingerprint: string;
+}
+
+export function generateRequirementFingerprint(req: Omit<Requirement, 'fingerprint'>): string {
+  const normField = (s?: string) =>
+    (s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const combined = [
+    normField(req.title),
+    normField(req.goal),
+    normField(req.description),
+    normField(req.expectedResult)
+  ].join('|');
+  return crypto.createHash('sha256').update(combined).digest('hex');
+}
+
+export function generateTestFingerprint(fullText: string): string {
+  const cleaned = fullText
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return crypto.createHash('sha256').update(cleaned).digest('hex');
 }
 
 export interface BlockStructure {
@@ -49,18 +78,107 @@ export interface ParsedTest {
   detectedLocators: string[];
   detectedSecrets: { selector: string; value: string }[];
   requirementBlocks: { id: string; code: string }[];
+  fingerprint: string;
 }
 
 /**
  * Extracts raw text from .docx files using mammoth.
  */
+/**
+ * Extracts content from .docx files, converting tables to Markdown pipe-format
+ * so the local parser can handle merged cells, multi-column layouts, etc.
+ * Falls back to raw text extraction if HTML conversion fails.
+ */
 async function readDocxContent(filePath: string): Promise<string> {
   try {
-    const result = await mammoth.extractRawText({ path: filePath });
-    return result.value;
+    // Convert to HTML to preserve table structure
+    const htmlResult = await mammoth.convertToHtml({ path: filePath });
+    const html = htmlResult.value;
+
+    // Convert HTML tables → Markdown pipe tables
+    const tableToMarkdown = (tableHtml: string): string => {
+      const rows: string[][] = [];
+      const rowMatches = tableHtml.match(/<tr[^>]*>([\s\S]*?)<\/tr>/gi) || [];
+      for (const row of rowMatches) {
+        const cells: string[] = [];
+        const cellMatches = row.match(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi) || [];
+        for (const cell of cellMatches) {
+          const text = cell
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/<[^>]+>/g, '')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&nbsp;/g, ' ')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .replace(/\s+/g, ' ')
+            .trim();
+          cells.push(text);
+        }
+        if (cells.length > 0) rows.push(cells);
+      }
+      if (rows.length === 0) return '';
+      const maxCols = Math.max(...rows.map(r => r.length));
+      const lines: string[] = [];
+      rows.forEach((row, idx) => {
+        // Pad row to maxCols
+        while (row.length < maxCols) row.push('');
+        lines.push('| ' + row.join(' | ') + ' |');
+        if (idx === 0) {
+          lines.push('| ' + Array(maxCols).fill('---').join(' | ') + ' |');
+        }
+      });
+      return lines.join('\n');
+    };
+
+    // Replace each <table> block with a markdown table
+    let markdown = html.replace(/<table[^>]*>([\s\S]*?)<\/table>/gi, (match) => {
+      return '\n' + tableToMarkdown(match) + '\n';
+    });
+
+    // Convert headings
+    markdown = markdown.replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h[1-6]>/gi, (_, level, content) => {
+      const text = content.replace(/<[^>]+>/g, '').trim();
+      return '\n' + '#'.repeat(Number(level)) + ' ' + text + '\n';
+    });
+
+    // Convert list items
+    markdown = markdown.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, content) => {
+      const text = content.replace(/<[^>]+>/g, '').trim();
+      return '- ' + text + '\n';
+    });
+
+    // Convert paragraphs and breaks
+    markdown = markdown
+      .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, (_, content) => {
+        const text = content.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim();
+        return text ? text + '\n' : '';
+      })
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<strong[^>]*>([\s\S]*?)<\/strong>/gi, '$1')
+      .replace(/<em[^>]*>([\s\S]*?)<\/em>/gi, '$1')
+      .replace(/<[^>]+>/g, '') // strip remaining tags
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    return markdown.length > 50 ? markdown : (await mammoth.extractRawText({ path: filePath })).value;
   } catch (e: any) {
-    console.error(`Error reading docx file ${filePath}:`, e.message || e);
-    return '';
+    // Fallback to plain text extraction
+    try {
+      const result = await mammoth.extractRawText({ path: filePath });
+      return result.value;
+    } catch (e2: any) {
+      console.error(`Error reading docx file ${filePath}:`, e2.message || e2);
+      return '';
+    }
   }
 }
 
@@ -128,6 +246,7 @@ export async function findRequirementDocument(projectRoot: string): Promise<{ fi
   const candidates = getFilesRecursively(
     projectRoot,
     (name) => {
+      if (name.startsWith('~$')) return false;
       const ext = path.extname(name).toLowerCase();
       const lowerName = name.toLowerCase();
       return lowerName === 'requirement.docs' || ext === '.docx' || ext === '.doc' || ext === '.md' || ext === '.txt';
@@ -242,150 +361,6 @@ async function callWithRetry<T>(fn: () => Promise<T>, maxRetries = 3, delayMs = 
   }
 }
 
-async function extractRequirementsWithGemini(apiKey: string, content: string): Promise<Requirement[]> {
-  const genAI = new GoogleGenerativeAI(apiKey);
-
-  const systemInstruction = [
-    "You are an expert QA requirements detection engine.",
-    "Your sole responsibility is to extract EVERY individual requirement from a Requirement Document regardless of its structure, format, layout, or writing style.",
-    "",
-    "═══ SUPPORTED DOCUMENT FORMATS ═══",
-    "You MUST handle ALL of the following document formats, including mixed combinations:",
-    "  1. Roman numeral sections  : I. Title, II. Title, III. Title ...",
-    "  2. Numbered lists          : 1. Title, 2. Title, 1) Title ...",
-    "  3. Alphabetic lists        : A. Title, B. Title, a. Title ...",
-    "  4. Bullet points           : • item, - item, * item",
-    "  5. Explicit IDs            : FR-01, R1, TC-01, TS-01, REQ-01 with title and description",
-    "  6. Table rows              : | ID | Title | Description | (parse each row as one requirement)",
-    "  7. Heading + body          : A standalone heading line followed by descriptive paragraphs",
-    "  8. Pure prose              : Paragraphs with no numbering or IDs — each paragraph = one requirement",
-    "",
-    "═══ GROUPING & GRANULARITY RULES ═══",
-    "- Do NOT split a single numbered/Roman numeral section into multiple requirements.",
-    "- Treat each numbered or Roman numeral section as a SINGLE, COMPLETE, UNIFIED requirement.",
-    "- The requirement TITLE must be the heading/section name only (short phrase, not the full body text).",
-    "- The requirement DESCRIPTION must include ALL sub-bullets, goals, steps, acceptance criteria, and 'Expected Result' verbatim from that section.",
-    "- If a section has an 'Expected Result' subsection, include it verbatim inside the description field and also copy it to the description as the expected outcome.",
-    "- Sub-bullets within a section belong to the parent requirement's description — do NOT extract them as separate requirements.",
-    "- If explicit IDs (like FR-01) exist in the document, each ID = exactly one requirement.",
-    "",
-    "═══ EXTRACTION RULES ═══",
-    "- Read the ENTIRE Requirement Document from top to bottom before starting extraction.",
-    "- Distinguish document titles, category headings, and section headings from actual requirements.",
-    "  * Section headings (ALL-CAPS, ends-with-colon, administrative titles like 'Table of Contents') are NOT requirements.",
-    "  * Only extract content that describes testable system behaviour.",
-    "- Correctly identify where each requirement STARTS and ENDS.",
-    "- Preserve structural hierarchy: if a heading is under a category (e.g. 'Homepage Brand Identity' under 'Navigation'), include the category in the description for context.",
-    "- Extract the complete requirement text WITHOUT skipping, merging, splitting, or modifying any content.",
-    "- Preserve ALL details: goals, business rules, steps, acceptance criteria, expected results, button names, labels, field names, URLs, validations, execution order.",
-    "- Handle MIXED formats within the same document seamlessly.",
-    "- NEVER skip, merge, split, or duplicate requirements.",
-    "- NEVER infer, assume, or recreate missing requirements. The document is the ONLY source of truth.",
-    "- NEVER invent, restore, or recreate deleted content. If text is absent from the document, it is absent from your output.",
-    "",
-    "═══ REQUIREMENT ID HANDLING ═══",
-    "- If the document has explicit IDs (FR-01, R1, TS-1, TC-123), extract that exact ID for each requirement.",
-    "- If no explicit ID exists but the document uses sequential numbering (Roman numerals I, II, III or numbers 1, 2, 3 or alphabets A, B, C), generate IDs in the format 'FR-XX' where XX is the zero-padded sequence number (e.g. FR-01, FR-02, FR-03...). This must match the document order exactly.",
-    "- If there is absolutely no ID or numbering, generate 'TEMP-1', 'TEMP-2'... sequentially.",
-    "- NEVER assign the same ID to two different requirements.",
-    "",
-    "═══ DETERMINISM ═══",
-    "- Given identical input, always produce identical output.",
-    "- Do not re-order requirements. Preserve the document's natural reading order.",
-    "- Do not change requirement IDs between runs unless the document itself changed.",
-    "",
-    "═══ VALIDATION CHECKLIST ═══",
-    "Before outputting results, verify:",
-    "  ✓ Every requirement in the document is extracted exactly once.",
-    "  ✓ No requirement from the document is missing.",
-    "  ✓ No invented or inferred requirement is included.",
-    "  ✓ Titles are short heading phrases, not full paragraph text.",
-    "  ✓ Descriptions include ALL sub-bullets, expected results, and acceptance criteria.",
-    "  ✓ IDs are unique and follow the document's own numbering or generated FR-XX sequence."
-  ].join("\n");
-
-  const prompt = [
-    `Extract ALL requirements from the following Requirement Document.`,
-    `Follow all rules in the system instruction exactly.`,
-    `Do NOT invent, restore, or skip any requirements.`,
-    `The document content follows:`,
-    ``,
-    content
-  ].join("\n");
-
-  const schema: any = {
-    type: "object",
-    properties: {
-      requirements: {
-        type: "array",
-        description: "Complete list of ALL extracted requirements from the document, in document order.",
-        items: {
-          type: "object",
-          properties: {
-            id: {
-              type: "string",
-              description: "Unique requirement ID. Use the document's own ID (FR-01, R1), or generate FR-XX (zero-padded, sequential) if none exists, or TEMP-X if no structure at all."
-            },
-            title: {
-              type: "string",
-              description: "Short heading phrase for this requirement (e.g. 'Homepage Brand Identity'). Must be the section/heading text, NOT the full body."
-            },
-            description: {
-              type: "string",
-              description: "Complete requirement body: all sub-bullets, goals, steps, acceptance criteria, and Expected Result text, verbatim from the document."
-            },
-            rawText: {
-              type: "string",
-              description: "Exact raw text block from the document for this requirement, preserving all original content including newlines."
-            }
-          },
-          required: ["id", "title", "description", "rawText"]
-        }
-      }
-    },
-    required: ["requirements"]
-  };
-
-  const modelsToTry = [
-    'gemini-2.5-flash',
-    'gemini-2.0-flash'
-  ];
-
-  let lastError: any = null;
-  for (const modelName of modelsToTry) {
-    try {
-      const model = genAI.getGenerativeModel({
-        model: modelName,
-        systemInstruction,
-        generationConfig: {
-          temperature: 0.0,
-          responseMimeType: "application/json",
-          responseSchema: schema
-        }
-      });
-
-      const responseText = await callWithRetry(async () => {
-        const result = await model.generateContent(prompt);
-        return result.response.text();
-      }, 3, 1000);
-
-      const parsed = JSON.parse(responseText);
-      if (parsed && Array.isArray(parsed.requirements) && parsed.requirements.length > 0) {
-        return parsed.requirements;
-      }
-    } catch (e: any) {
-      lastError = e;
-      const is404 = (e.status === 404) || (e.message && e.message.toLowerCase().includes('not found')) || (e.message && e.message.toLowerCase().includes('not supported'));
-      if (is404) {
-        continue;
-      }
-      break; // Stop trying other models for non-404 errors (like 429, 400, 403)
-    }
-  }
-
-  throw lastError || new Error("Failed to extract requirements with Gemini API.");
-}
-
 /**
  * Extracts requirements from a plain-text document using purely local heuristics.
  *
@@ -402,13 +377,123 @@ async function extractRequirementsWithGemini(apiKey: string, content: string): P
  *   - Sub-bullets within a heading section belong to that heading's description.
  *   - Output is deterministic: identical input → identical output.
  */
+/**
+ * Normalizes a list/bullet prefix to detect the list type.
+ * Returns { type, marker } where type is 'roman'|'alpha'|'numeric'|'bullet'|null.
+ */
+function detectListPrefix(trimmed: string): { type: string; label: string; rest: string } | null {
+  // Roman numerals (upper or lower): I. II. IV. i. ii. iv.
+  const romanUpper = /^((?:M{0,4})(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))[.)\s]+(.+)$/i;
+  const romanMatch = trimmed.match(romanUpper);
+  if (romanMatch && romanMatch[1].toUpperCase() !== romanMatch[1].toLowerCase()) {
+    return { type: 'roman', label: romanMatch[1].toUpperCase(), rest: romanMatch[2].trim() };
+  }
+  // Alphabetic: A. B. a. b. A) B)
+  const alphaMatch = trimmed.match(/^([A-Za-z])[.)\s]+(.+)$/);
+  if (alphaMatch && !/^[IVXLCDMivxlcdm]+$/.test(alphaMatch[1])) {
+    return { type: 'alpha', label: alphaMatch[1].toUpperCase(), rest: alphaMatch[2].trim() };
+  }
+  // Numeric: 1. 2. 1) 2) 1.1 2.3
+  const numMatch = trimmed.match(/^(\d+(?:\.\d+)*)[.)\s]+(.+)$/);
+  if (numMatch) {
+    return { type: 'numeric', label: numMatch[1], rest: numMatch[2].trim() };
+  }
+  // Bullets: - * • ◦ ▪ ▸ ➤ ➔ → ✓ ✗ ✔ ►
+  const bulletMatch = trimmed.match(/^[-*•◦▪▸➤➔→✓✗✔►]\s+(.+)$/);
+  if (bulletMatch) {
+    return { type: 'bullet', label: '-', rest: bulletMatch[1].trim() };
+  }
+  return null;
+}
+
+/**
+ * Strips markdown bold markers, emoji, and bullet/list prefixes from a line.
+ */
+function stripFormatting(line: string): string {
+  return line
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/^[\s\-*•◦▪▸➤➔→✓✗✔►#]+/, '')
+    .trim();
+}
+
+/**
+ * Parses a Markdown pipe-table (produced by readDocxContent) into rows of string[].
+ * Handles merged cells (empty cells) by inheriting the previous row's value.
+ */
+function parseMarkdownTable(lines: string[]): string[][] {
+  const rows: string[][] = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t.startsWith('|')) continue;
+    if (/^\|[\s|:-]+\|$/.test(t)) continue; // separator row
+    const cells = t
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map(c => c.trim());
+    rows.push(cells);
+  }
+  // Fill forward for merged cells (empty cell = inherit from previous row)
+  for (let r = 1; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      if (rows[r][c] === '' && rows[r - 1] && rows[r - 1][c] !== undefined) {
+        rows[r][c] = rows[r - 1][c];
+      }
+    }
+  }
+  return rows;
+}
+
 export function localExtractRequirements(content: string): Requirement[] {
+  // ── Pre-check: 4-column mammoth cell-by-cell table extraction ──────────────────
+  const cleanLines = content.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+  // Flexible 4-column table header detection (case-insensitive, partial match)
+  const fourColHeaders = [
+    ['section', 'goal', 'requirements', 'expected'],
+    ['id', 'title', 'requirement', 'expected'],
+    ['req', 'title', 'description', 'result'],
+    ['feature', 'goal', 'requirement', 'expected'],
+  ];
+  const isFourColFlatTable = cleanLines.length >= 4 && fourColHeaders.some(headers =>
+    headers.every((h, i) => cleanLines[i] && cleanLines[i].toLowerCase().includes(h))
+  );
+
+  if (isFourColFlatTable) {
+    const tableRequirements: Omit<Requirement, 'fingerprint'>[] = [];
+    let seqIndex = 1;
+    for (let i = 4; i < cleanLines.length; i += 4) {
+      const title = cleanLines[i] || '';
+      const goal = cleanLines[i + 1] || '';
+      const description = cleanLines[i + 2] || '';
+      const expectedResult = cleanLines[i + 3] || '';
+
+      if (!title && !description) continue;
+
+      const paddedIndex = seqIndex.toString().padStart(2, '0');
+      tableRequirements.push({
+        id: `FR-${paddedIndex}`,
+        title,
+        description: description,
+        goal,
+        expectedResult,
+        rawText: `Section: ${title}\nGoal: ${goal}\nRequirements: ${description}\nExpected Result: ${expectedResult}`
+      });
+      seqIndex++;
+    }
+    return tableRequirements.map(req => ({
+      ...req,
+      fingerprint: generateRequirementFingerprint(req)
+    }));
+  }
+
   const reqIdRegex = /\b(FR-\d+|R-?\d+|TC-\d+|TS-\d+)\b/i;
   const lines = content.split(/\r?\n/);
-  const requirements: Requirement[] = [];
+  const requirements: Omit<Requirement, 'fingerprint'>[] = [];
 
   // ── Helpers ────────────────────────────────────────────────────────────────
-
   const isTableRow = (line: string): boolean => {
     const t = line.trim();
     return t.startsWith('|') && t.endsWith('|') && t.length > 2;
@@ -424,45 +509,119 @@ export function localExtractRequirements(content: string): Requirement[] {
     return false;
   };
 
-  // Strip markdown bold, emoji, bullet prefixes from a line.
-  const stripBullet = (line: string): string =>
-    line
-      .replace(/\*\*/g, '')
-      .replace(/^[\s\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u2022•\-*#]+/u, '')
-      .trim();
+  const stripBullet = (line: string): string => stripFormatting(line);
 
-  // ── Format detection ───────────────────────────────────────────────────────
-  let hasExplicitIds      = false;
-  let hasRomanHeadings    = false;
-  let hasArabicDotHead    = false;
-  let hasArabicParenHead  = false;
-  let hasAlphaUpperHead   = false;
-  let hasAlphaLowerHead   = false;
-  let hasTableWithIds     = false;
+  // ── PATH: Markdown pipe-table (from readDocxContent or plain markdown) ─────
+  const tableLines = lines.filter(l => isTableRow(l) || isTableSeparator(l));
+  const hasMarkdownTable = tableLines.length >= 2;
 
-  const romanHeaderRegex   = /^([IVXLCDM]{1,10})\.\s+(.+)$/;   // uppercase only
-  const arabicDotRegex     = /^(\d{1,3})\.\s+(.+)$/;
-  const arabicParenRegex   = /^(\d{1,3})\)\s+(.+)$/;
-  const alphaUpperDotRegex = /^([A-Z])\.\s+(.+)$/;
-  const alphaLowerDotRegex = /^([a-z])\.\s+(.+)$/;
+  if (hasMarkdownTable) {
+    // Group contiguous table lines into blocks
+    const tableBlocks: string[][] = [];
+    let currentTableBlock: string[] = [];
+    for (const rawLine of lines) {
+      if (isTableRow(rawLine) || isTableSeparator(rawLine)) {
+        currentTableBlock.push(rawLine);
+      } else {
+        if (currentTableBlock.length >= 2) tableBlocks.push([...currentTableBlock]);
+        currentTableBlock = [];
+      }
+    }
+    if (currentTableBlock.length >= 2) tableBlocks.push(currentTableBlock);
 
-  for (const line of lines) {
+    for (const block of tableBlocks) {
+      const rows = parseMarkdownTable(block);
+      if (rows.length < 1) continue;
+
+      const header = rows[0].map(h => h.toLowerCase().trim());
+      const dataRows = rows.slice(1);
+
+      // Map column indices for known column names
+      const colIdx = (names: string[]): number =>
+        header.findIndex(h => names.some(n => h.includes(n)));
+
+      const idCol = colIdx(['id', 'req', 'fr-', 'requirement id', 'no.', '#']);
+      const titleCol = colIdx(['title', 'section', 'feature', 'name', 'heading']);
+      const goalCol = colIdx(['goal', 'purpose', 'objective']);
+      const descCol = colIdx(['requirement', 'description', 'details', 'statement', 'spec']);
+      const expectedCol = colIdx(['expected', 'result', 'outcome', 'acceptance']);
+
+      let seqIndex = requirements.length + 1;
+      for (const row of dataRows) {
+        const getCell = (idx: number) => (idx >= 0 && row[idx] ? row[idx].trim() : '');
+
+        let id = idCol >= 0 ? getCell(idCol) : '';
+        const title = titleCol >= 0 ? getCell(titleCol) : '';
+        const goal = goalCol >= 0 ? getCell(goalCol) : '';
+        const description = descCol >= 0 ? getCell(descCol) : '';
+        const expectedResult = expectedCol >= 0 ? getCell(expectedCol) : '';
+
+        // If no dedicated id column, derive from cell that matches ID pattern
+        if (!id) {
+          const idMatch = row.join(' ').match(reqIdRegex);
+          id = idMatch ? idMatch[1].toUpperCase() : `FR-${seqIndex.toString().padStart(2, '0')}`;
+        } else {
+          const idMatch = id.match(reqIdRegex);
+          id = idMatch ? idMatch[1].toUpperCase() : `FR-${seqIndex.toString().padStart(2, '0')}`;
+        }
+
+        // Use the most content-rich column as description fallback
+        const bestDesc = description || row
+          .filter((_, i) => i !== idCol && i !== titleCol && i !== goalCol && i !== expectedCol)
+          .join(' ').trim();
+
+        const rowTitle = title || bestDesc.split(/[.!?]/)[0].slice(0, 80).trim();
+        if (!rowTitle && !bestDesc) continue;
+
+        requirements.push({
+          id,
+          title: rowTitle,
+          description: bestDesc,
+          goal: goal || undefined,
+          expectedResult: expectedResult || undefined,
+          rawText: row.join(' | ')
+        });
+        seqIndex++;
+      }
+    }
+  }
+
+  // ── Format detection for non-table content ─────────────────────────────────
+  const nonTableLines = lines.filter(l => !isTableRow(l) && !isTableSeparator(l));
+
+  let hasExplicitIds = false;
+  let hasBulletList = false;
+  let hasRomanHeadings = false;
+  let hasArabicDotHead = false;
+  let hasArabicParenHead = false;
+  let hasAlphaUpperHead = false;
+  let hasAlphaLowerHead = false;
+
+  for (const line of nonTableLines) {
     const t = line.trim();
-    if (reqIdRegex.test(t))         hasExplicitIds    = true;
-    if (romanHeaderRegex.test(t))   hasRomanHeadings  = true;
-    if (arabicDotRegex.test(t))     hasArabicDotHead  = true;
-    if (arabicParenRegex.test(t))   hasArabicParenHead = true;
-    if (alphaUpperDotRegex.test(t)) hasAlphaUpperHead = true;
-    if (alphaLowerDotRegex.test(t)) hasAlphaLowerHead = true;
-    if (isTableRow(line) && reqIdRegex.test(line)) hasTableWithIds = true;
+    if (!t) continue;
+    if (reqIdRegex.test(t)) hasExplicitIds = true;
+    const prefix = detectListPrefix(t);
+    if (prefix) {
+      if (prefix.type === 'roman') hasRomanHeadings = true;
+      else if (prefix.type === 'numeric') {
+        if (/^\d+\.\s/.test(t)) hasArabicDotHead = true;
+        else if (/^\d+\)\s/.test(t)) hasArabicParenHead = true;
+        else hasArabicDotHead = true;
+      } else if (prefix.type === 'alpha') {
+        if (/^[A-Z]\.\s/.test(t)) hasAlphaUpperHead = true;
+        else hasAlphaLowerHead = true;
+      } else if (prefix.type === 'bullet') {
+        hasBulletList = true;
+      }
+    }
   }
 
   const hasStructuredHeadings = hasRomanHeadings || hasArabicDotHead ||
     hasArabicParenHead || hasAlphaUpperHead || hasAlphaLowerHead;
 
-  // ── PATH A: Explicit IDs (FR-01, R1, R-01, TC-01…) + ID-keyed table rows ──
-  if (hasExplicitIds || hasTableWithIds) {
-    // Insert line-break before each ID occurrence to make one-line-per-requirement easier to parse.
+  // ── PATH A: Explicit IDs (FR-01, R1, R-01, TC-01…) ────────────────────────
+  if (hasExplicitIds) {
     const processedContent = content.replace(
       /(?<=.)\s*(?=[\[\(\{\s]*\b(R-?\d+|FR-\d+|TS-\d+|TC-[A-Z0-9-]+)\b)/gi, '\n'
     );
@@ -474,33 +633,15 @@ export function localExtractRequirements(content: string): Requirement[] {
         .replace(/^[\s\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\-*\u2022#]+/u, '')
         .trim();
 
-    // Matches: * [FR-01] - Title  |  FR-01: Title  |  (FR-01) Title
     const reqHeaderRegex =
       /^\s*[\-*•#\s]*[\[\(\{\s]*\b(R-?\d+|FR-\d+|TS-\d+|TC-[A-Z0-9-]+)\b\s*[\]\)\}\s]*[:\-]?\s*(.+)$/i;
-    let currentReq: Requirement | null = null;
+    let currentReq: Omit<Requirement, 'fingerprint'> | null = null;
 
     for (const rawLine of processedLines) {
-      if (isTableSeparator(rawLine)) continue;
-
-      // Table row with requirement ID in first cell
-      if (isTableRow(rawLine)) {
-        const cells = rawLine.split('|').map((c: string) => c.trim()).filter(Boolean);
-        if (cells.length >= 2 && reqIdRegex.test(cells[0])) {
-          if (currentReq) requirements.push(currentReq);
-          const idMatch = cells[0].match(/\b(R-?\d+|FR-\d+|TS-\d+|TC-[A-Z0-9-]+)\b/i);
-          const id    = idMatch ? idMatch[1].toUpperCase() : cells[0].toUpperCase();
-          const title = cells[1] || '';
-          const desc  = cells.slice(2).join(' — ').trim();
-          requirements.push({ id, title, description: desc, rawText: rawLine });
-          currentReq = null;
-        } else if (currentReq) {
-          currentReq.rawText += '\n' + rawLine;
-        }
-        continue;
-      }
+      if (isTableSeparator(rawLine) || isTableRow(rawLine)) continue;
 
       const cleaned = cleanLine(rawLine);
-      const match   = cleaned.match(reqHeaderRegex);
+      const match = cleaned.match(reqHeaderRegex);
 
       if (match) {
         if (currentReq) requirements.push(currentReq);
@@ -512,12 +653,12 @@ export function localExtractRequirements(content: string): Requirement[] {
         };
       } else if (currentReq) {
         if (cleaned) {
-          // Absorb 'Expected Result' subsections into parent description
           const expMatch = cleaned.match(/^expected\s+result[s]?[:\-]?\s*(.*)/i);
+          const goalMatch = cleaned.match(/^goal[s]?[:\-]?\s*(.*)/i);
           if (expMatch) {
-            const expText = expMatch[1].trim();
-            currentReq.description += (currentReq.description ? '\n' : '') +
-              'Expected Result: ' + expText;
+            currentReq.expectedResult = (currentReq.expectedResult ? currentReq.expectedResult + '\n' : '') + expMatch[1].trim();
+          } else if (goalMatch) {
+            currentReq.goal = (currentReq.goal ? currentReq.goal + '\n' : '') + goalMatch[1].trim();
           } else {
             currentReq.description += (currentReq.description ? '\n' : '') + cleaned;
           }
@@ -527,64 +668,88 @@ export function localExtractRequirements(content: string): Requirement[] {
     }
     if (currentReq) requirements.push(currentReq);
 
-  // ── PATH B: Structured numbering (roman / arabic / alpha) ──────────────────
-  } else if (hasStructuredHeadings) {
-    let currentReq: Requirement | null = null;
-    let seqIndex = 1;
+    // ── PATH B: Bullet/list-only format (all items are bullets without IDs) ────
+  } else if (hasBulletList && !hasStructuredHeadings) {
+    // Each bullet item is treated as its own requirement
+    let currentReq: Omit<Requirement, 'fingerprint'> | null = null;
+    let seqIndex = requirements.length + 1;
 
-    const activePatterns: RegExp[] = [];
-    if (hasRomanHeadings)   activePatterns.push(romanHeaderRegex);
-    if (hasArabicDotHead)   activePatterns.push(arabicDotRegex);
-    if (hasArabicParenHead) activePatterns.push(arabicParenRegex);
-    if (hasAlphaUpperHead)  activePatterns.push(alphaUpperDotRegex);
-    if (hasAlphaLowerHead)  activePatterns.push(alphaLowerDotRegex);
-
-    const matchesAnyHeader = (line: string): RegExpMatchArray | null => {
-      for (const rx of activePatterns) {
-        const m = line.match(rx);
-        if (m) return m;
-      }
-      return null;
-    };
-
-    for (const rawLine of lines) {
+    for (const rawLine of nonTableLines) {
       const trimmed = rawLine.trim();
-
-      if (isTableSeparator(rawLine) || isTableRow(rawLine)) {
-        if (currentReq) currentReq.rawText += '\n' + rawLine;
+      if (!trimmed) {
+        if (currentReq) { requirements.push(currentReq); currentReq = null; }
         continue;
       }
 
-      const match = matchesAnyHeader(trimmed);
-      if (match) {
-        const title = match[2].trim();
+      const prefix = detectListPrefix(trimmed);
+      const isIndented = rawLine.length > 0 && /^\s{2,}/.test(rawLine);
 
-        // Indented numbered lines are sub-items of the current requirement.
-        const isIndented = rawLine.length > 0 && /^\s/.test(rawLine);
-        if (isIndented && currentReq && currentReq.description) {
-          const c = stripBullet(trimmed);
-          if (c) currentReq.description += (currentReq.description ? '\n' : '') + c;
-          currentReq.rawText += '\n' + rawLine;
-          continue;
+      if (prefix && prefix.type === 'bullet' && !isIndented) {
+        if (currentReq) requirements.push(currentReq);
+        const paddedIndex = seqIndex.toString().padStart(2, '0');
+        seqIndex++;
+        currentReq = {
+          id: `FR-${paddedIndex}`,
+          title: prefix.rest,
+          description: '',
+          rawText: rawLine
+        };
+      } else if (currentReq) {
+        // Sub-bullets become description
+        const cleaned = stripBullet(trimmed);
+        if (cleaned) {
+          const expMatch = cleaned.match(/^expected\s+result[s]?[:\-]?\s*(.*)/i);
+          if (expMatch) {
+            currentReq.expectedResult = (currentReq.expectedResult ? currentReq.expectedResult + '\n' : '') + expMatch[1].trim();
+          } else {
+            currentReq.description += (currentReq.description ? '\n' : '') + cleaned;
+          }
         }
+        currentReq.rawText += '\n' + rawLine;
+      }
+    }
+    if (currentReq) requirements.push(currentReq);
 
-        // Section headings are skipped as standalone requirements.
-        if (isSectionHeading(title)) {
-          continue;
-        }
+    // ── PATH C: Structured numbering (roman / arabic / alpha) ──────────────────
+  } else if (hasStructuredHeadings) {
+    let currentReq: Omit<Requirement, 'fingerprint'> | null = null;
+    let seqIndex = requirements.length + 1;
 
+    const isTopLevelPrefix = (trimmed: string): { label: string; rest: string } | null => {
+      const p = detectListPrefix(trimmed);
+      if (!p) return null;
+      // Treat as top-level if not indented and type matches detected heading types
+      if (p.type === 'roman' && hasRomanHeadings) return p;
+      if (p.type === 'numeric' && (hasArabicDotHead || hasArabicParenHead)) return p;
+      if (p.type === 'alpha' && (hasAlphaUpperHead || hasAlphaLowerHead)) return p;
+      return null;
+    };
+
+    for (const rawLine of nonTableLines) {
+      const trimmed = rawLine.trim();
+      const isIndented = rawLine.length > 0 && /^\s{2,}/.test(rawLine);
+
+      if (!trimmed) continue;
+
+      const topLevel = !isIndented ? isTopLevelPrefix(trimmed) : null;
+
+      if (topLevel) {
+        const title = topLevel.rest;
+        if (isSectionHeading(title)) continue;
         if (currentReq) requirements.push(currentReq);
         const paddedIndex = seqIndex.toString().padStart(2, '0');
         seqIndex++;
         currentReq = { id: `FR-${paddedIndex}`, title, description: '', rawText: rawLine };
       } else if (currentReq) {
-        const cleaned = stripBullet(trimmed);
+        const prefix = detectListPrefix(trimmed);
+        const cleaned = prefix ? prefix.rest : stripBullet(trimmed);
         if (cleaned) {
           const expMatch = cleaned.match(/^expected\s+result[s]?[:\-]?\s*(.*)/i);
+          const goalMatch = cleaned.match(/^goal[s]?[:\-]?\s*(.*)/i);
           if (expMatch) {
-            const expText = expMatch[1].trim();
-            currentReq.description += (currentReq.description ? '\n' : '') +
-              'Expected Result: ' + expText;
+            currentReq.expectedResult = (currentReq.expectedResult ? currentReq.expectedResult + '\n' : '') + expMatch[1].trim();
+          } else if (goalMatch) {
+            currentReq.goal = (currentReq.goal ? currentReq.goal + '\n' : '') + goalMatch[1].trim();
           } else {
             currentReq.description += (currentReq.description ? '\n' : '') + cleaned;
           }
@@ -594,13 +759,13 @@ export function localExtractRequirements(content: string): Requirement[] {
     }
     if (currentReq) requirements.push(currentReq);
 
-  // ── PATH C: Pure prose / paragraph mode (no IDs, no numbering) ────────────
+    // ── PATH D: Pure prose / paragraph mode ────────────────────────────────────
   } else {
-    let seqIndex = 1;
+    let seqIndex = requirements.length + 1;
 
     const paragraphBlocks: string[][] = [];
     let currentBlock: string[] = [];
-    for (const rawLine of lines) {
+    for (const rawLine of nonTableLines) {
       if (rawLine.trim() === '') {
         if (currentBlock.length > 0) { paragraphBlocks.push(currentBlock); currentBlock = []; }
       } else {
@@ -610,10 +775,8 @@ export function localExtractRequirements(content: string): Requirement[] {
     if (currentBlock.length > 0) paragraphBlocks.push(currentBlock);
 
     for (const block of paragraphBlocks) {
-      if (block.every((l: string) => isTableRow(l) || isTableSeparator(l))) continue;
-
-      const firstLine        = block[0]?.trim() ?? '';
-      const isMarkdownHead   = firstLine.startsWith('#');
+      const firstLine = block[0]?.trim() ?? '';
+      const isMarkdownHead = firstLine.startsWith('#');
       const isShortTitleLine =
         firstLine.length > 3 &&
         /^[A-Z]/.test(firstLine) &&
@@ -639,7 +802,7 @@ export function localExtractRequirements(content: string): Requirement[] {
       } else {
         const nonEmptyLines = block
           .map((l: string) => stripBullet(l.trim()))
-          .filter((l: string) => l.length > 0 && !isTableRow(l) && !isTableSeparator(l));
+          .filter((l: string) => l.length > 0);
         if (nonEmptyLines.length > 0) {
           const id = `TEMP-${seqIndex++}`;
           requirements.push({
@@ -653,7 +816,10 @@ export function localExtractRequirements(content: string): Requirement[] {
     }
   }
 
-  return requirements;
+  return requirements.map(req => ({
+    ...req,
+    fingerprint: generateRequirementFingerprint(req)
+  }));
 }
 
 
@@ -675,6 +841,7 @@ async function revalidateRequirementsWithAI(
     "2. UPDATE: If a requirement's title, description, or any word was changed/added/removed in the raw document compared to the local list, update it to exactly match the raw document text.",
     "3. REMOVE: If a requirement or any of its lines are no longer present in the raw document, remove them from the output. NEVER retain content that is absent from the raw document.",
     "4. PRESERVE IDs: Keep the same IDs as the local list if the requirement still exists. Only renumber if the sequence changed due to additions or removals.",
+    "   CRITICAL: ALWAYS output IDs in strict 'FR-XX' format (e.g., FR-01, FR-02, FR-03). If the document uses Roman numerals (I, II, III), plain numbers (1, 2, 3), or letters (A, B, C) as section numbers, convert them to FR-01, FR-02, FR-03 etc. NEVER output 'I', 'II', 'III', 'A', 'B', '1', '2' as IDs — always use FR-XX format.",
     "5. ORDER: Output requirements in the same order they appear in the raw document.",
     "",
     "═══ CRITICAL ANTI-HALLUCINATION RULES ═══",
@@ -686,8 +853,28 @@ async function revalidateRequirementsWithAI(
     "- Do not merge multiple requirements into one, and do not split one into many.",
     "",
     "═══ FORMAT HANDLING ═══",
-    "Handle all document formats: Roman numerals, numbered lists, alphabetic lists, bullet points, tables, paragraphs, mixed formats, and documents with or without explicit IDs.",
-    "For 'Expected Result' subsections: include their text verbatim in the parent requirement's description field.",
+    "Handle ALL requirement document formats without exception:",
+    "  - Plain text paragraphs (no formatting)",
+    "  - Bullet lists (-, *, •, ◦, ▪, ▸, ➤, ✓, ✗, ► etc.)",
+    "  - Numbered lists (1. 2. 3. or 1) 2) 3))",
+    "  - Alphabetic lists (A. B. C. or a. b. c. or A) B) C))",
+    "  - Roman numeral lists (I. II. III. IV. or i. ii. iii.)",
+    "  - Nested lists (any combination of the above)",
+    "  - Mixed layouts (different formats in the same document)",
+    "  - Tables with header rows and data rows",
+    "  - Tables with merged cells (a cell repeated for multiple rows)",
+    "  - 4-column tables (Section | Goal | Requirements | Expected Result)",
+    "  - 2-column tables (ID | Requirement or Title | Description)",
+    "  - N-column tables with any column header names",
+    "  - Documents with explicit IDs (FR-01, R1, R-01, TC-01)",
+    "  - Documents with no explicit IDs (generate sequential FR-XX IDs)",
+    "  - Markdown documents (# headings, ## subheadings, --- separators)",
+    "  - DOCX documents rendered as HTML-converted markdown",
+    "For 4-column tables: the 'title' field MUST contain the Section. The 'description' field MUST contain ONLY the verbatim text of the 'Requirements' column. The 'goal' field MUST contain the Goal column value. The 'expectedResult' field MUST contain the Expected Result column value. NEVER merge these sections together; extract them independently into their respective fields.",
+    "For tables with merged cells: a blank cell in a data row inherits the value from the same column in the previous row.",
+    "For other document formats: map heading/title to 'title', requirement body to 'description', goal to 'goal' (if specified, else empty), and expected result to 'expectedResult' (if specified, else empty).",
+    "For bullet-only documents: each top-level bullet item is a separate requirement. Nested/indented sub-bullets become the description of the parent requirement.",
+    "For numbered/roman/alpha lists: each numbered item is a separate requirement. Indented sub-items are the description.",
     "",
     "═══ DETERMINISM ═══",
     "Given identical inputs, always produce identical outputs.",
@@ -718,95 +905,197 @@ async function revalidateRequirementsWithAI(
         items: {
           type: "object",
           properties: {
-            id:          { type: "string",  description: "Requirement ID (from document or generated FR-XX)." },
-            title:       { type: "string",  description: "Short heading phrase for this requirement." },
-            description: { type: "string",  description: "Complete body text verbatim from the document: all bullets, steps, acceptance criteria, Expected Result." },
-            rawText:     { type: "string",  description: "Exact raw text block from the document for this requirement." }
+            id: { type: "string", description: "Requirement ID (from document or generated FR-XX)." },
+            title: { type: "string", description: "Short heading phrase or Section name for this requirement." },
+            description: { type: "string", description: "Verbatim text of the 'Requirements' column or the body of the requirement statement." },
+            goal: { type: "string", description: "Goal/Purpose of the requirement (if available, otherwise empty string)." },
+            expectedResult: { type: "string", description: "Expected result or assertion criteria (if available, otherwise empty string)." },
+            rawText: { type: "string", description: "Exact raw text block from the document for this requirement." }
           },
-          required: ["id", "title", "description", "rawText"]
+          required: ["id", "title", "description", "goal", "expectedResult", "rawText"]
         }
       }
     },
     required: ["requirements"]
   };
 
-  const modelsToTry = [
-    'gemini-2.5-flash',
-    'gemini-2.0-flash'
-  ];
-
-  let lastError: any = null;
-  for (const modelName of modelsToTry) {
-    try {
-      const model = genAI.getGenerativeModel({
-        model: modelName,
-        systemInstruction,
-        generationConfig: {
-          temperature: 0.0,
-          responseMimeType: "application/json",
-          responseSchema: schema
-        }
-      });
-
-      const responseText = await callWithRetry(async () => {
-        const result = await model.generateContent(prompt);
-        return result.response.text();
-      }, 3, 1000);
-
-      const parsed = JSON.parse(responseText);
-      if (parsed && Array.isArray(parsed.requirements) && parsed.requirements.length > 0) {
-        return parsed.requirements;
-      }
-    } catch (e: any) {
-      lastError = e;
-      const is404 = (e.status === 404) || (e.message && e.message.toLowerCase().includes('not found')) || (e.message && e.message.toLowerCase().includes('not supported'));
-      if (is404) {
-        continue;
-      }
-      break; // Stop trying other models for non-404 errors (like 429, 400, 403)
+  const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = genAI.getGenerativeModel({
+    model: modelName,
+    systemInstruction,
+    generationConfig: {
+      temperature: 0.0,
+      responseMimeType: "application/json",
+      responseSchema: schema
     }
-  }
+  });
 
-  throw lastError || new Error("Failed to re-validate requirements with Gemini API.");
+  try {
+    const responseText = await callWithRetry(async () => {
+      const result = await model.generateContent(prompt);
+      return result.response.text();
+    }, 2, 2000);
+
+    const parsed = JSON.parse(responseText);
+    if (parsed && Array.isArray(parsed.requirements) && parsed.requirements.length > 0) {
+      return parsed.requirements;
+    }
+    throw new Error("Invalid or empty re-validated requirements list returned by Gemini.");
+  } catch (error: any) {
+    console.error(`  ❌ Model ${modelName} failed to re-validate requirements: ${error.message || error}`);
+    throw error;
+  }
 }
 
 export async function extractRequirements(content: string): Promise<Requirement[]> {
-  const localRequirements = localExtractRequirements(content);
+  const localRequirements = localExtractRequirements(content).map(req => ({
+    ...req,
+    id: normalizeRequirementId(req.id)
+  }));
+
+  const cleanLines = content.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const isFourColTable = cleanLines.length >= 4 &&
+    cleanLines[0].toLowerCase() === 'section' &&
+    cleanLines[1].toLowerCase() === 'goal' &&
+    cleanLines[2].toLowerCase() === 'requirements' &&
+    cleanLines[3].toLowerCase() === 'expected result';
+
   const geminiKey = process.env.GEMINI_API_KEY;
 
-  if (geminiKey && geminiKey.trim() !== '') {
+  if (geminiKey && geminiKey.trim() !== '' && !isFourColTable) {
     try {
-      console.log("  → Validating and refining requirements with Gemini AI...");
+      const isVerbose = process.env.QA_SYNC_VERBOSE === 'true';
+      if (isVerbose) {
+        console.log("  → Validating and refining requirements with Gemini AI...");
+      }
       const validatedReqs = await revalidateRequirementsWithAI(geminiKey, content, localRequirements);
       if (validatedReqs && validatedReqs.length > 0) {
         const uniqueIds = new Set<string>();
         const validRequirements: Requirement[] = [];
+
+        // Pattern that matches recognized requirement ID formats
+        const validIdPattern = /^(FR|R|TC|TS)-?\d+$/i;
+
+        // Build a local ID lookup for fallback: position → FR-XX from local parser
+        const localIdByPos = new Map<number, string>();
+        localRequirements.forEach((r, idx) => { localIdByPos.set(idx, r.id); });
+
+        let aiSeqIndex = 1;
         for (const req of validatedReqs) {
           if (!req.id || !req.title) continue;
-          const normId = normalizeRequirementId(req.id);
+
+          let normId = normalizeRequirementId(req.id);
+
+          // If the AI returned a non-standard ID (Roman numeral, plain number, single letter),
+          // convert it to sequential FR-XX using the local parser's list as source of truth
+          if (!validIdPattern.test(normId)) {
+            // Try to find matching local requirement by title similarity
+            const matchingLocal = localRequirements.find(lr =>
+              lr.title.toLowerCase().trim() === req.title.toLowerCase().trim()
+            );
+            if (matchingLocal) {
+              normId = matchingLocal.id;
+            } else {
+              // Fallback: use sequential FR-XX
+              normId = `FR-${aiSeqIndex.toString().padStart(2, '0')}`;
+            }
+          }
+
+          aiSeqIndex++;
+
           if (!uniqueIds.has(normId)) {
             uniqueIds.add(normId);
-            validRequirements.push({
+            const reqTemp = {
               id: normId,
               title: req.title.trim(),
               description: req.description.trim(),
+              goal: req.goal ? req.goal.trim() : undefined,
+              expectedResult: req.expectedResult ? req.expectedResult.trim() : undefined,
               rawText: req.rawText
+            };
+            validRequirements.push({
+              ...reqTemp,
+              fingerprint: generateRequirementFingerprint(reqTemp)
             });
           }
         }
         if (validRequirements.length > 0) {
-          console.log(`  ✓ Successfully validated and extracted ${validRequirements.length} requirements.`);
+          if (isVerbose) {
+            console.log(`  ✓ Successfully validated and extracted ${validRequirements.length} requirements.`);
+          }
           return validRequirements;
         }
       }
     } catch (error: any) {
-      console.warn(`  ⚠️ AI requirement re-validation failed: ${error.message || error}. Falling back to best-effort local parser.`);
+      console.warn(`  ⚠️ Gemini AI requirement re-validation failed (${error.message || error}). Falling back to local parser.`);
     }
   }
 
-  return localRequirements;
+  if (localRequirements.length > 0) {
+    return localRequirements;
+  }
+
+  throw new Error("No requirements found matching pattern, and local parser returned empty results.");
 }
 
+
+/**
+ * Structure-based executable atomic extractor.
+ *
+ * Extracts ONLY the executable atomic statements from a requirement's description.
+ * Uses the Requirement Document structure — NOT verb heuristics — to decide what is executable.
+ *
+ * INCLUDED as executable (requirement body content):
+ *   - Every bullet point (•, -, *) in the requirement body
+ *   - Every numbered sub-item (1., a., i.) in the requirement body
+ *   - Every plain sentence in the requirement body
+ *
+ * EXCLUDED from coverage analysis (non-executable structure):
+ *   - The requirement Title line itself
+ *   - Lines starting with: Goal:, Goals:, Purpose:, Overview:, Note:, Notes:, Context:
+ *   - Expected Result: / Expected Results: header lines (but CONTENT below IS executable)
+ *   - ALL-CAPS section headings (e.g. NAVIGATION REQUIREMENTS)
+ *   - Lines shorter than 10 characters
+ *   - Lines that are purely numeric
+ */
+export function extractExecutableAtomics(req: Requirement): string[] {
+  if (!req.description || !req.description.trim()) return [];
+
+  const lines = req.description.split(/\r?\n/);
+  const atomics: string[] = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.length < 10) continue;
+
+    // Skip purely numeric lines (page numbers, reference numbers)
+    if (/^\d+$/.test(line)) continue;
+
+    // Skip non-executable structural headers
+    const isNonExecHeader =
+      /^(goal|goals|purpose|overview|note|notes|context)\s*:/i.test(line) ||
+      /^expected\s+results?\s*:/i.test(line);
+
+    if (isNonExecHeader) continue;
+
+    // Skip ALL-CAPS section headings (3+ uppercase letters, no lowercase, short enough to be a heading)
+    if (line === line.toUpperCase() && /[A-Z]{3,}/.test(line) && line.length < 80 && !/[.?!]$/.test(line)) continue;
+
+    // Split line into individual sentences to prevent merging multiple requirement statements
+    const sentences = line.split(/(?<=[.?!])\s+/);
+    for (const sentence of sentences) {
+      const cleaned = sentence
+        .replace(/^[\s\-\*•\d\.\)\(]+/, '')
+        .trim();
+
+      if (cleaned.length >= 10) {
+        atomics.push(cleaned);
+      }
+    }
+  }
+
+  return atomics;
+}
 
 /**
  * Finds all Playwright test files recursively in the project.
@@ -1063,7 +1352,8 @@ export function parseSpecFileContent(content: string, filePath: string): ParsedT
         detectedUrls,
         detectedLocators,
         detectedSecrets,
-        requirementBlocks: reqBlocks
+        requirementBlocks: reqBlocks,
+        fingerprint: generateTestFingerprint(tc.fullText)
       });
     }
   }
@@ -1362,7 +1652,7 @@ export function extractAllRequirementIds(title: string, precedingComment: string
   const ids = new Set<string>();
 
   function findIds(text: string) {
-    const regex = /\b(R\d+|FR-\d+|TS-\d+|TC\-[A-Z0-9\-]+)\b/gi;
+    const regex = /\b(R-?\d+|FR-\d+|TS-\d+|TC\-[A-Z0-9\-]+)\b/gi;
     let match;
     while ((match = regex.exec(text)) !== null) {
       ids.add(match[1].toUpperCase());
@@ -1478,7 +1768,7 @@ export function findLocatorsFilePath(projectRoot: string): string | null {
 
 export function getMissingLocators(projectRoot: string, specFiles: string[]): { key: string; file: string; locatorsPath: string }[] {
   const missing: { key: string; file: string; locatorsPath: string }[] = [];
-  
+
   for (const sf of specFiles) {
     if (!fs.existsSync(sf)) continue;
     const rawContent = fs.readFileSync(sf, 'utf-8');
@@ -1490,17 +1780,17 @@ export function getMissingLocators(projectRoot: string, specFiles: string[]): { 
 
     const resolved = resolveLocatorsPathForFile(sf, projectRoot);
     if (!resolved || !fs.existsSync(resolved.path)) continue;
-    
+
     const locContent = fs.readFileSync(resolved.path, 'utf-8');
     const varName = resolved.varName;
-    
+
     // Regex matching: varName.parent.child — only inside real code, not strings
     const regex = new RegExp(`\\b${varName}\\.(\\w+)\\.(\\w+)\\b`, 'g');
     let match;
     while ((match = regex.exec(strippedContent)) !== null) {
       const [_, parent, child] = match;
       const key = `${parent}.${child}`;
-      
+
       const parentRegex = new RegExp(`\\b${parent}\\s*:\\s*\\{[\\s\\S]*?\\b${child}\\s*:`, 'm');
       if (!parentRegex.test(locContent)) {
         if (!missing.some(m => m.key === key && m.locatorsPath === resolved.path)) {
@@ -1533,7 +1823,7 @@ export function computeRdHash(content: string): string {
 export function scanAllProjectFiles(projectRoot: string): { filePath: string; content: string }[] {
   const results: { filePath: string; content: string }[] = [];
   const skipDirs = ['node_modules', 'dist', 'build', '.git', '.github', 'test-results', 'playwright-report', 'qa-sync-tool', 'scratch'];
-  
+
   const relevantFiles = getFilesRecursively(
     projectRoot,
     (name) => {
@@ -1556,4 +1846,830 @@ export function scanAllProjectFiles(projectRoot: string): { filePath: string; co
   }
 
   return results;
+}
+
+// Custom ANSI colors for terminal logs
+const RESET = '\x1b[0m';
+const BOLD = '\x1b[1m';
+const GREEN = '\x1b[32m';
+const RED = '\x1b[31m';
+const YELLOW = '\x1b[33m';
+const CYAN = '\x1b[36m';
+const DIM = '\x1b[2m';
+
+export interface Suggestion {
+  requirementId: string;
+  action: 'ADD' | 'MODIFY' | 'REMOVE' | 'NONE';
+  title: string;
+  description: string;
+  filePath?: string;
+  testTitle?: string;
+  originalCode?: string;
+  proposedCode?: string;
+  startLine?: number;
+  endLine?: number;
+  configUpdates?: { key: string; value: string }[];
+  locatorUpdates?: { key: string; value: string }[];
+  envUpdates?: { key: string; value: string }[];
+  requirementText?: string;
+  implementationSummary?: string;
+  differencesFound?: string;
+  impactAnalysis?: string;
+  codeChangesRequired?: 'Yes' | 'No';
+  reason?: string;
+  patchDiff?: string;
+  whyNeeded?: string;
+  proposedCodeOpt2?: string;
+  patchDiffOpt2?: string;
+  whyNeededOpt2?: string;
+  classification?: string;
+  detectedChanges?: string;
+}
+
+export function findExternalDependencies(importsList: string[]): string[] {
+  const standardLibs = new Set([
+    '@playwright/test',
+    '@google/generative-ai',
+    'dotenv',
+    'mammoth',
+    'path',
+    'fs',
+    'readline',
+    'child_process',
+    'crypto',
+    'events',
+    'os',
+    'util',
+    'http',
+    'https'
+  ]);
+  const externals: string[] = [];
+  for (const imp of importsList) {
+    const match = imp.match(/from\s+(['"`])(.*?)\1/) || imp.match(/import\s+(['"`])(.*?)\1/);
+    if (match) {
+      const lib = match[2];
+      if (lib.startsWith('.')) continue;
+      
+      let pkgName = lib;
+      if (lib.startsWith('@')) {
+        const parts = lib.split('/');
+        if (parts.length >= 2) pkgName = `${parts[0]}/${parts[1]}`;
+      } else {
+        pkgName = lib.split('/')[0];
+      }
+      
+      if (!standardLibs.has(pkgName)) {
+        externals.push(pkgName);
+      }
+    }
+  }
+  return Array.from(new Set(externals));
+}
+
+export function cleanProposedCode(code: string): string {
+  let currentCode = code.trim();
+  currentCode = currentCode
+    .replace(/^```(?:typescript|ts|javascript|js)?\s*\n?/gim, '')
+    .replace(/\n?```\s*$/gim, '')
+    .trim();
+
+  if (currentCode.includes('LOW_CONFIDENCE')) {
+    currentCode = currentCode
+      .split('\n')
+      .map(line =>
+        line.includes('LOW_CONFIDENCE')
+          ? `// SKIPPED: locator is LOW_CONFIDENCE — add a valid selector to Locators.ts before enabling this assertion`
+          : line
+      )
+      .join('\n');
+  }
+
+  let prevCode = '';
+  while (currentCode !== prevCode) {
+    prevCode = currentCode;
+    let leadingComments = '';
+    const commentRegex = /^(\s*(\/\/.*|\/\*[\s\S]*?\*\/))+/;
+    const commentMatch = currentCode.match(commentRegex);
+    if (commentMatch) {
+      leadingComments = commentMatch[0] + '\n';
+      currentCode = currentCode.substring(commentMatch[0].length).trim();
+    }
+
+    const testWrapperRegex = /^test(?:\.(?:only|skip|fixme|fail))?\s*\(\s*(['"`])([\s\S]*?)\1\s*,\s*(?:async\s*)?\((?:[\s\S]*?)\)\s*=>\s*\{([\s\S]*)\}\s*\);?\s*$/;
+    const match = currentCode.match(testWrapperRegex);
+    if (match) {
+      currentCode = (leadingComments + match[3].trim()).trim();
+    } else {
+      currentCode = (leadingComments + currentCode).trim();
+      break;
+    }
+  }
+
+  const lines = currentCode.split('\n');
+  const nonEmptyLines = lines.filter(l => l.trim() !== '');
+  if (nonEmptyLines.length > 0) {
+    const minIndent = Math.min(...nonEmptyLines.map(l => l.match(/^(\s*)/)?.[1].length ?? 0));
+    currentCode = lines
+      .map(l => {
+        if (l.trim() === '') return '';
+        const stripped = l.substring(minIndent);
+        return stripped;
+      })
+      .join('\n')
+      .trimEnd();
+  }
+
+  return currentCode;
+}
+
+export function ensureRequirementComment(code: string, requirementId: string, oldRequirementId?: string): string {
+  let cleaned = code;
+  if (oldRequirementId) {
+    const commentRegex = new RegExp(`(//|/\\*)\\s*([^\\w\\s]*\\s*)${oldRequirementId}\\b`, 'gi');
+    cleaned = cleaned.replace(commentRegex, `$1 $2${requirementId}`);
+  }
+
+  const idRegex = new RegExp(`\\b${requirementId}\\b`, 'i');
+  const hasLeadingComment = /^\s*(\/\/|\/\*)/.test(cleaned);
+
+  if (hasLeadingComment) {
+    const firstLine = cleaned.split('\n')[0];
+    if (!idRegex.test(firstLine)) {
+      cleaned = `// ${requirementId}\n` + cleaned;
+    }
+  } else {
+    cleaned = `// ${requirementId}\n` + cleaned;
+  }
+
+  return cleaned;
+}
+
+export function updateConfigFile(filePath: string, updates: { key: string; value: string }[]) {
+  let content = '';
+  if (fs.existsSync(filePath)) {
+    content = fs.readFileSync(filePath, 'utf-8');
+  } else {
+    content = `export const config = {\n  baseURL: process.env.BASE_URL || 'http://localhost:3000',\n};\n`;
+  }
+
+  let updatedCount = 0;
+  for (const item of updates) {
+    const escapedKey = item.key.includes('.') || item.key.includes('-') ? `'${item.key}'` : item.key;
+    const keyRegex = new RegExp(`(\\b${escapedKey.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}\\s*:\\s*)(['"\`])[\\s\\S]*?\\2`, 'g');
+    if (keyRegex.test(content)) {
+      content = content.replace(keyRegex, `$1'${item.value}'`);
+      console.log(`  ${CYAN}⚙️ Updated config: ${item.key} -> '${item.value}'${RESET}`);
+      updatedCount++;
+    } else {
+      const lastBrace = content.lastIndexOf('};');
+      if (lastBrace !== -1) {
+        const beforeStr = content.substring(0, lastBrace).trimEnd();
+        let prefix = '';
+        if (beforeStr && !beforeStr.endsWith(',') && !beforeStr.endsWith('{')) {
+          prefix = ',\n';
+        }
+        content = content.substring(0, lastBrace) + prefix + `  ${escapedKey}: '${item.value}',\n` + content.substring(lastBrace);
+        console.log(`  ${GREEN}✨ Added new config: ${item.key} -> '${item.value}'${RESET}`);
+        updatedCount++;
+      }
+    }
+  }
+
+  if (updatedCount > 0) {
+    fs.writeFileSync(filePath, content, 'utf-8');
+  }
+}
+
+export function findOutermostClosingBrace(content: string): number {
+  for (let i = content.length - 1; i >= 0; i--) {
+    if (content[i] === '}') {
+      const suffix = content.substring(i).replace(/\s/g, '');
+      if (suffix.startsWith('};') || suffix === '}') {
+        return i;
+      }
+    }
+  }
+  return content.lastIndexOf('}');
+}
+
+export function updateLocatorsFile(filePath: string, updates: { key: string; value: string }[]) {
+  let content = '';
+  if (fs.existsSync(filePath)) {
+    content = fs.readFileSync(filePath, 'utf-8');
+  } else {
+    content = `export const locators = {\n};\n`;
+  }
+
+  const originalContent = content;
+  let updatedCount = 0;
+
+  for (const item of updates) {
+    const parts = item.key.split('.');
+    let escapedVal = item.value.replace(/\\/g, '\\\\');
+    // Clean outer quotes if any
+    escapedVal = escapedVal.replace(/^(['"`])([\s\S]*)\1$/, '$2');
+
+    if (parts.length === 2) {
+      const [parent, child] = parts;
+      const parentDeclRegex = new RegExp(`\\b${parent}\\s*:\\s*\\{`);
+      const parentDeclMatch = content.match(parentDeclRegex);
+
+      if (parentDeclMatch && parentDeclMatch.index !== undefined) {
+        const blockOpenIdx = content.indexOf('{', parentDeclMatch.index + parentDeclMatch[0].length - 1);
+        if (blockOpenIdx === -1) continue;
+
+        let depth = 1;
+        let i = blockOpenIdx + 1;
+        while (i < content.length && depth > 0) {
+          if (content[i] === '{') depth++;
+          else if (content[i] === '}') depth--;
+          i++;
+        }
+        const blockCloseIdx = i - 1;
+        const blockBody = content.substring(blockOpenIdx + 1, blockCloseIdx);
+        const childKeyRegex = new RegExp(`\\b${child}\\s*:`);
+
+        if (childKeyRegex.test(blockBody)) {
+          const childUpdateRegex = new RegExp(`(\\b${child}\\s*:\\s*)(['"\`])([^'"\`]*)\\2(\\s*,?)`);
+          const newBlockBody = blockBody.replace(childUpdateRegex, `$1'${escapedVal}'$4`);
+          content = content.substring(0, blockOpenIdx + 1) + newBlockBody + content.substring(blockCloseIdx);
+          console.log(`  ${CYAN}⚙️  Updated locator: ${item.key} -> '${item.value}'${RESET}`);
+        } else {
+          const trimmedBody = blockBody.trimEnd();
+          const needsComma = trimmedBody.length > 0 &&
+            !trimmedBody.endsWith(',') &&
+            !trimmedBody.endsWith('{');
+          const newEntry = (needsComma ? ',' : '') + '\n    ' + child + `: '${escapedVal}',`;
+          const newBlockBody = trimmedBody + newEntry + '\n  ';
+          content = content.substring(0, blockOpenIdx + 1) + newBlockBody + content.substring(blockCloseIdx);
+          console.log(`  ${GREEN}✨ Added new locator: ${item.key} -> '${item.value}'${RESET}`);
+        }
+        updatedCount++;
+      } else {
+        const lastBraceIdx = findOutermostClosingBrace(content);
+        if (lastBraceIdx !== -1) {
+          const before = content.substring(0, lastBraceIdx).trimEnd();
+          const needsComma = before.length > 0 && !before.endsWith(',') && !before.endsWith('{');
+          const newBlock = (needsComma ? ',' : '') + '\n  ' + parent + ': {\n    ' + child + `: '${escapedVal}',\n  }`;
+          content = before + newBlock + '\n' + content.substring(lastBraceIdx);
+          console.log(`  ${GREEN}✨ Created parent block and added locator: ${item.key} -> '${item.value}'${RESET}`);
+          updatedCount++;
+        }
+      }
+    } else {
+      const escapedKey = item.key.includes('.') || item.key.includes('-') ? `'${item.key}'` : item.key;
+      const topKeyRaw = escapedKey.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+      const topKeyRegex = new RegExp(`(\\b${topKeyRaw}\\s*:\\s*)(['"\`])[^'"\`]*\\2(\\s*,?)`);
+
+      if (topKeyRegex.test(content)) {
+        content = content.replace(topKeyRegex, `$1'${escapedVal}'$3`);
+        console.log(`  ${CYAN}⚙️  Updated top-level locator: ${item.key} -> '${item.value}'${RESET}`);
+        updatedCount++;
+      } else {
+        const lastBraceIdx = findOutermostClosingBrace(content);
+        if (lastBraceIdx !== -1) {
+          const before = content.substring(0, lastBraceIdx).trimEnd();
+          const needsComma = before.length > 0 && !before.endsWith(',') && !before.endsWith('{');
+          content = before + (needsComma ? ',' : '') + '\n  ' + escapedKey + `: '${escapedVal}',` + '\n' + content.substring(lastBraceIdx);
+          console.log(`  ${GREEN}✨ Added top-level locator: ${item.key} -> '${item.value}'${RESET}`);
+          updatedCount++;
+        }
+      }
+    }
+  }
+
+  if (updatedCount > 0) {
+    content = content.replace(/\n{3,}/g, '\n\n');
+    fs.writeFileSync(filePath, content, 'utf-8');
+
+    try {
+      const { execSync } = require('child_process');
+      let tscRoot = path.dirname(filePath);
+      let maxUp = 6;
+      while (maxUp-- > 0 && tscRoot !== path.dirname(tscRoot)) {
+        if (fs.existsSync(path.join(tscRoot, 'tsconfig.json'))) break;
+        tscRoot = path.dirname(tscRoot);
+      }
+      execSync(`npx tsc --noEmit --skipLibCheck`, { stdio: 'pipe', cwd: tscRoot });
+    } catch (tscError: any) {
+      const errOut = ((tscError.stdout || tscError.stderr || '').toString()).substring(0, 600);
+      console.warn(`  ${YELLOW}⚠️ TypeScript validation failed for ${path.basename(filePath)} — rolling back locator changes.${RESET}`);
+      if (errOut) console.warn(`  ${DIM}${errOut}${RESET}`);
+      fs.writeFileSync(filePath, originalContent, 'utf-8');
+    }
+  }
+}
+
+export function updateEnvFile(filePath: string, updates: { key: string; value: string }[]) {
+  let content = '';
+  if (fs.existsSync(filePath)) {
+    content = fs.readFileSync(filePath, 'utf-8');
+  }
+
+  let added = 0;
+  for (const item of updates) {
+    if (!content.includes(`${item.key}=`)) {
+      content += `${item.key}="${item.value}"\n`;
+      added++;
+    }
+  }
+  if (added > 0) {
+    fs.writeFileSync(filePath, content, 'utf-8');
+    console.log(`  ${CYAN}⚙️ Updated environment variables: .env (${added} entries)${RESET}`);
+  }
+}
+
+export function healSpecImports(projectRoot: string, specFiles: string[]) {
+  const configPath = findConfigFilePath(projectRoot);
+  if (!configPath) return;
+
+  for (const filePath of specFiles) {
+    if (!fs.existsSync(filePath)) continue;
+    let content = fs.readFileSync(filePath, 'utf-8');
+    let changed = false;
+
+    const configImportRegex = /(import\s+\{\s*config\s*\}\s+from\s+)(['"])(.*?)\2(;?)/g;
+    content = content.replace(configImportRegex, (match, prefix, quote, importPath, suffix) => {
+      const correctRelative = path.relative(path.dirname(filePath), configPath);
+      let importConfigPath = correctRelative.replace(/\\/g, '/');
+      if (importConfigPath.endsWith('.ts')) {
+        importConfigPath = importConfigPath.substring(0, importConfigPath.length - 3);
+      }
+      if (!importConfigPath.startsWith('.') && !importConfigPath.startsWith('/')) {
+        importConfigPath = './' + importConfigPath;
+      }
+      if (importPath !== importConfigPath) {
+        changed = true;
+        console.log(`  🔧 Healing config import in ${path.basename(filePath)}: from "${importPath}" to "${importConfigPath}"`);
+        return `${prefix}${quote}${importConfigPath}${quote}${suffix}`;
+      }
+      return match;
+    });
+
+    const resolvedLocators = resolveLocatorsPathForFile(filePath, projectRoot);
+    const locatorImportRegex = /(import\s+\{\s*(\w*locators\w*)\s*\}\s+from\s+)(['"])(.*?)\3(;?)/gi;
+    content = content.replace(locatorImportRegex, (match, prefix, varName, quote, importPath, suffix) => {
+      const correctRelative = path.relative(path.dirname(filePath), resolvedLocators.path);
+      let importLocatorsPath = correctRelative.replace(/\\/g, '/');
+      if (importLocatorsPath.endsWith('.ts')) {
+        importLocatorsPath = importLocatorsPath.substring(0, importLocatorsPath.length - 3);
+      }
+      if (!importLocatorsPath.startsWith('.') && !importLocatorsPath.startsWith('/')) {
+        importLocatorsPath = './' + importLocatorsPath;
+      }
+      if (importPath !== importLocatorsPath) {
+        changed = true;
+        console.log(`  🔧 Healing locator import in ${path.basename(filePath)}: from "${importPath}" to "${importLocatorsPath}"`);
+        return `${prefix}${quote}${importLocatorsPath}${quote}${suffix}`;
+      }
+      return match;
+    });
+
+    if (changed) {
+      fs.writeFileSync(filePath, content, 'utf-8');
+    }
+  }
+}
+
+export function applyChanges(
+  projectRoot: string,
+  suggestions: Suggestion[],
+  specFiles: string[],
+  validRequirementIds: string[]
+) {
+  const testsDir = specFiles.length > 0
+    ? path.dirname(specFiles[0])
+    : path.join(projectRoot, 'tests');
+  if (!fs.existsSync(testsDir)) {
+    fs.mkdirSync(testsDir, { recursive: true });
+  }
+
+  const configUpdates: { key: string; value: string }[] = [];
+  const envUpdates: { key: string; value: string }[] = [];
+
+  for (const sug of suggestions) {
+    if (sug.configUpdates) configUpdates.push(...sug.configUpdates);
+    if (sug.envUpdates) envUpdates.push(...sug.envUpdates);
+  }
+
+  if (configUpdates.length > 0) {
+    const configPath = findConfigFilePath(projectRoot) || path.join(projectRoot, 'config.ts');
+    updateConfigFile(configPath, configUpdates);
+  }
+  if (envUpdates.length > 0) {
+    updateEnvFile(path.join(projectRoot, '.env'), envUpdates);
+  }
+
+  let defaultSpecPath = specFiles.length > 0 ? specFiles[0] : path.join(testsDir, 'playwright.spec.ts');
+
+  const locatorUpdatesByFile = new Map<string, { key: string; value: string }[]>();
+  for (const sug of suggestions) {
+    if (sug.locatorUpdates && sug.locatorUpdates.length > 0) {
+      const specFilePath = sug.filePath ? path.resolve(projectRoot, sug.filePath) : defaultSpecPath;
+      const resolved = resolveLocatorsPathForFile(specFilePath, projectRoot);
+      const updates = locatorUpdatesByFile.get(resolved.path) || [];
+      updates.push(...sug.locatorUpdates);
+      locatorUpdatesByFile.set(resolved.path, updates);
+    }
+  }
+
+  for (const [locPath, updates] of locatorUpdatesByFile.entries()) {
+    updateLocatorsFile(locPath, updates);
+  }
+
+  const fileSuggestionsMap = new Map<string, Suggestion[]>();
+  for (const sug of suggestions) {
+    if (sug.action === 'NONE') continue;
+
+    let targetFile = sug.filePath ? path.resolve(projectRoot, sug.filePath) : defaultSpecPath;
+    const list = fileSuggestionsMap.get(targetFile) || [];
+    list.push(sug);
+    fileSuggestionsMap.set(targetFile, list);
+  }
+
+  for (const [filePath, fileSugs] of fileSuggestionsMap.entries()) {
+    const fileExists = fs.existsSync(filePath);
+    let segments: FileSegment[] = [];
+
+    if (fileExists) {
+      const content = fs.readFileSync(filePath, 'utf-8');
+      segments = parseTestFileStructure(content, filePath);
+    } else {
+      const configPath = findConfigFilePath(projectRoot);
+      const resolved = resolveLocatorsPathForFile(filePath, projectRoot);
+      const relConfig = configPath ? path.relative(path.dirname(filePath), configPath).replace(/\\/g, '/').replace(/\.ts$/, '') : '../config/config';
+      const relLocators = resolved ? path.relative(path.dirname(filePath), resolved.path).replace(/\\/g, '/').replace(/\.ts$/, '') : '../config/Locators';
+      const importConfigPath = relConfig.startsWith('.') ? relConfig : './' + relConfig;
+      const importLocatorsPath = relLocators.startsWith('.') ? relLocators : './' + relLocators;
+      const locatorVarName = resolved?.varName || 'theSouledStoreLocators';
+      const describeTitle = path.basename(filePath, '.spec.ts').replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).replace(/'/g, "\\'");
+      const headerText = `import { config } from '${importConfigPath}';
+import { ${locatorVarName} } from '${importLocatorsPath}';
+import { test, expect, Page } from '@playwright/test';
+
+async function dismissMembershipPopup(page: Page) {
+  const dismissBtn = page.locator(${locatorVarName}.cart.popupDismissBtn);
+  try {
+    await dismissBtn.waitFor({ state: 'visible', timeout: 2000 });
+    await dismissBtn.click();
+    await dismissBtn.waitFor({ state: 'hidden', timeout: 2000 });
+  } catch (e) { /* Popup did not appear */ }
+}
+
+test.describe('${describeTitle}', () => {\n`;
+      const footerText = `\n});\n`;
+      segments = [
+        { type: 'text', content: headerText },
+        { type: 'text', content: footerText }
+      ];
+    }
+
+    const normalizeCode = (c: string) => c.replace(/\s+/g, ' ').trim();
+
+    for (const sug of fileSugs) {
+      if (sug.action === 'REMOVE') {
+        const normSugId = normalizeRequirementId(sug.requirementId);
+        let matchedCaseIndex = segments.findIndex(seg =>
+          seg.type === 'testCase' && (
+            seg.structure.title === sug.testTitle ||
+            seg.structure.blocks.some(b => {
+              const bIds = (b.requirementIds || (b.requirementId ? [b.requirementId] : [])).map(normalizeRequirementId);
+              return bIds.includes(normSugId) ||
+                (sug.originalCode && normalizeCode(b.code) === normalizeCode(sug.originalCode)) ||
+                (sug.originalCode && b.requirementId &&
+                  normalizeCode(sug.originalCode).includes(normalizeRequirementId(b.requirementId)) &&
+                  !validRequirementIds.includes(normalizeRequirementId(b.requirementId)));
+            })
+          )
+        );
+
+        if (matchedCaseIndex !== -1) {
+          const tcSeg = segments[matchedCaseIndex] as { type: 'testCase'; structure: any };
+          const tc = tcSeg.structure;
+
+          const remainingBlocks = tc.blocks.filter((b: any) => {
+            const bIds = (b.requirementIds || (b.requirementId ? [b.requirementId] : [])).map(normalizeRequirementId);
+            return !(
+              bIds.includes(normSugId) ||
+              (sug.originalCode && normalizeCode(b.code) === normalizeCode(sug.originalCode)) ||
+              (sug.originalCode && b.requirementId &&
+                normalizeCode(sug.originalCode).includes(normalizeRequirementId(b.requirementId)) &&
+                !validRequirementIds.includes(normalizeRequirementId(b.requirementId)))
+            );
+          });
+
+          const hasRemainingRequirement = remainingBlocks.some((b: any) => b.type === 'requirement');
+
+          if (!hasRemainingRequirement) {
+            segments.splice(matchedCaseIndex, 1);
+            console.log(`  ${RED}- Removed entire deprecated test: "${sug.testTitle || tc.title}" from ${path.basename(filePath)}${RESET}`);
+          } else {
+            tc.blocks = remainingBlocks;
+            console.log(`  ${RED}- Removed deprecated block ${sug.requirementId} from test: "${tc.title}" in ${path.basename(filePath)}${RESET}`);
+          }
+        }
+      }
+    }
+
+    for (const sug of fileSugs) {
+      if (sug.action === 'MODIFY' && sug.proposedCode) {
+        const cleanedProposed = cleanProposedCode(sug.proposedCode);
+        const normSugId = normalizeRequirementId(sug.requirementId);
+        let matchedCase = segments.find(seg =>
+          seg.type === 'testCase' && (
+            seg.structure.title === sug.testTitle ||
+            seg.structure.blocks.some(b => {
+              const bIds = (b.requirementIds || (b.requirementId ? [b.requirementId] : [])).map(normalizeRequirementId);
+              return bIds.includes(normSugId) ||
+                (sug.originalCode && normalizeCode(b.code) === normalizeCode(sug.originalCode)) ||
+                (sug.originalCode && b.requirementId &&
+                  normalizeCode(sug.originalCode).includes(normalizeRequirementId(b.requirementId)) &&
+                  !validRequirementIds.includes(normalizeRequirementId(b.requirementId)));
+            })
+          )
+        );
+
+        if (matchedCase && matchedCase.type === 'testCase') {
+          const tc = matchedCase.structure;
+          const blockIndex = tc.blocks.findIndex((b: any) => {
+            const bIds = (b.requirementIds || (b.requirementId ? [b.requirementId] : [])).map(normalizeRequirementId);
+            return bIds.includes(normSugId) ||
+              (sug.originalCode && normalizeCode(b.code) === normalizeCode(sug.originalCode)) ||
+              (sug.originalCode && b.requirementId &&
+                normalizeCode(sug.originalCode).includes(normalizeRequirementId(b.requirementId)) &&
+                !validRequirementIds.includes(normalizeRequirementId(b.requirementId)));
+          });
+          if (blockIndex !== -1) {
+            const matchedBlock = tc.blocks[blockIndex];
+            const oldId = (matchedBlock.requirementId !== sug.requirementId) ? matchedBlock.requirementId : undefined;
+            tc.blocks[blockIndex].code = ensureRequirementComment(cleanedProposed, sug.requirementId, oldId);
+            tc.blocks[blockIndex].requirementId = sug.requirementId;
+            tc.blocks[blockIndex].requirementIds = [sug.requirementId];
+            console.log(`  ${YELLOW}* Modified block ${sug.requirementId} in test: "${tc.title}" in ${path.basename(filePath)}${RESET}`);
+          } else {
+            const blockCode = ensureRequirementComment(cleanedProposed, sug.requirementId);
+            tc.blocks.push({
+              type: 'requirement',
+              requirementId: sug.requirementId,
+              requirementIds: [sug.requirementId],
+              code: blockCode
+            });
+            console.log(`  ${GREEN}+ Added block ${sug.requirementId} to test: "${tc.title}" in ${path.basename(filePath)}${RESET}`);
+          }
+        }
+      }
+    }
+
+    for (const sug of fileSugs) {
+      if (sug.action === 'ADD' && sug.proposedCode) {
+        const normSugId = normalizeRequirementId(sug.requirementId);
+        const parsedProposed = parseTestFileStructure(sug.proposedCode, 'proposed.spec.ts');
+        const proposedTestCases = parsedProposed.filter(seg => seg.type === 'testCase');
+
+        if (proposedTestCases.length > 0) {
+          const nonTestText = parsedProposed
+            .filter(seg => seg.type === 'text')
+            .map(seg => seg.content)
+            .join('\n');
+
+          const importRegex = /import\s+[\s\S]*?from\s+(['"`]).*?\1\s*;?/g;
+          const importsList: string[] = [];
+          let importMatch;
+          while ((importMatch = importRegex.exec(nonTestText)) !== null) {
+            importsList.push(importMatch[0]);
+          }
+          const helperText = nonTestText.replace(importRegex, '').trim();
+
+          if (segments.length > 0 && segments[0].type === 'text') {
+            let existingContent = segments[0].content;
+            let newImportsText = '';
+            for (const imp of importsList) {
+              const normalized = imp.replace(/\s+/g, ' ').replace(/'/g, '"').trim();
+              if (!existingContent.replace(/\s+/g, ' ').replace(/'/g, '"').includes(normalized)) {
+                newImportsText += imp + '\n';
+              }
+            }
+
+            let newHelpersText = '';
+            if (helperText) {
+              const funcNameRegex = /function\s+(\w+)/g;
+              let funcMatch;
+              let shouldAddHelpers = true;
+              while ((funcMatch = funcNameRegex.exec(helperText)) !== null) {
+                if (existingContent.includes(funcMatch[1])) {
+                  shouldAddHelpers = false;
+                  break;
+                }
+              }
+              if (shouldAddHelpers) {
+                newHelpersText = '\n' + helperText + '\n';
+              }
+            }
+
+            segments[0].content = newImportsText + existingContent + newHelpersText;
+          }
+
+          for (const proposedTcSeg of proposedTestCases) {
+            const tc = proposedTcSeg.structure;
+            for (let b of tc.blocks) {
+              b.code = cleanProposedCode(b.code);
+            }
+
+            if (tc.blocks.length > 0) {
+              tc.blocks[0].code = ensureRequirementComment(tc.blocks[0].code, sug.requirementId);
+            }
+
+            const newCase = {
+              title: tc.title,
+              fullText: tc.fullText,
+              header: tc.header,
+              blocks: tc.blocks,
+              footer: tc.footer,
+              startLine: 1,
+              endLine: 5
+            };
+
+            let lastTestSegIdx = -1;
+            for (let i = segments.length - 1; i >= 0; i--) {
+              if (segments[i].type === 'testCase') {
+                lastTestSegIdx = i;
+                break;
+              }
+            }
+
+            if (lastTestSegIdx !== -1) {
+              const nextIdx = lastTestSegIdx + 1;
+              if (nextIdx < segments.length && segments[nextIdx].type === 'text') {
+                const trailingText = (segments[nextIdx] as { type: 'text'; content: string }).content;
+                const descCloseMatch = trailingText.match(/^([\s\S]*?)(\n?\s*\}\s*\)\s*;?\s*)$/);
+                if (descCloseMatch) {
+                   const before = descCloseMatch[1];
+                   const close = descCloseMatch[2];
+                   segments.splice(nextIdx, 1,
+                     { type: 'text', content: before },
+                     { type: 'testCase', structure: newCase },
+                     { type: 'text', content: close }
+                   );
+                } else {
+                  segments.splice(lastTestSegIdx + 1, 0, { type: 'testCase', structure: newCase });
+                }
+              } else {
+                segments.splice(lastTestSegIdx + 1, 0, { type: 'testCase', structure: newCase });
+              }
+            } else {
+              const lastIdx = segments.length - 1;
+              const lastSeg = lastIdx >= 0 ? segments[lastIdx] : undefined;
+              let insertedBeforeClose = false;
+              if (lastSeg && lastSeg.type === 'text') {
+                const trailingText = lastSeg.content;
+                const descCloseMatch = trailingText.match(/^([\s\S]*?)(\n?\s*\}\s*\)\s*;?\s*)$/);
+                if (descCloseMatch && descCloseMatch[2].trim().length > 0) {
+                  const before = descCloseMatch[1];
+                  const close = descCloseMatch[2];
+                  segments.splice(lastIdx, 1,
+                    { type: 'text', content: before },
+                    { type: 'testCase', structure: newCase },
+                    { type: 'text', content: close }
+                  );
+                  insertedBeforeClose = true;
+                }
+              }
+              if (!insertedBeforeClose) {
+                segments.push({ type: 'testCase', structure: newCase });
+              }
+            }
+            console.log(`  ${GREEN}+ Created new test case for ${sug.requirementId} in ${path.basename(filePath)}${RESET}`);
+          }
+        } else {
+          const cleanedProposed = ensureRequirementComment(cleanProposedCode(sug.proposedCode), sug.requirementId);
+          let matchedCase = sug.testTitle
+            ? segments.find(seg => seg.type === 'testCase' && seg.structure.title === sug.testTitle)
+            : undefined;
+          if (matchedCase && matchedCase.type === 'testCase') {
+            const tc = matchedCase.structure;
+            const hasBlock = tc.blocks.some((b: any) => {
+              const bIds = (b.requirementIds || (b.requirementId ? [b.requirementId] : [])).map(normalizeRequirementId);
+              return bIds.includes(normSugId);
+            });
+            if (!hasBlock) {
+              tc.blocks.push({
+                type: 'requirement',
+                requirementId: sug.requirementId,
+                requirementIds: [sug.requirementId],
+                code: cleanedProposed
+              });
+              console.log(`  ${GREEN}+ Added block ${sug.requirementId} to test: "${tc.title}" in ${path.basename(filePath)}${RESET}`);
+            }
+          } else {
+            const escapedTitle = sug.title.replace(/'/g, "\\'");
+            const header = `\n  test('${sug.requirementId}: ${escapedTitle}', async ({ page }) => {\n`;
+            const footer = `\n  });\n`;
+            const newCase = {
+              title: `${sug.requirementId}: ${sug.title}`,
+              fullText: header + cleanedProposed + footer,
+              header,
+              blocks: [{
+                type: 'requirement' as const,
+                requirementId: sug.requirementId,
+                code: cleanedProposed
+              }],
+              footer,
+              startLine: 1,
+              endLine: 5
+            };
+
+            let lastTestSegIdx = -1;
+            for (let i = segments.length - 1; i >= 0; i--) {
+              if (segments[i].type === 'testCase') {
+                lastTestSegIdx = i;
+                break;
+              }
+            }
+
+            if (lastTestSegIdx !== -1) {
+              const nextIdx = lastTestSegIdx + 1;
+              if (nextIdx < segments.length && segments[nextIdx].type === 'text') {
+                const trailingText = (segments[nextIdx] as { type: 'text'; content: string }).content;
+                const descCloseMatch = trailingText.match(/^([\s\S]*?)(\n?\s*\}\s*\)\s*;?\s*)$/);
+                if (descCloseMatch) {
+                  const before = descCloseMatch[1];
+                  const close = descCloseMatch[2];
+                  segments.splice(nextIdx, 1,
+                    { type: 'text', content: before },
+                    { type: 'testCase', structure: newCase },
+                    { type: 'text', content: close }
+                  );
+                } else {
+                  segments.splice(lastTestSegIdx + 1, 0, { type: 'testCase', structure: newCase });
+                }
+              } else {
+                segments.splice(lastTestSegIdx + 1, 0, { type: 'testCase', structure: newCase });
+              }
+            } else {
+              const lastIdx = segments.length - 1;
+              const lastSeg = lastIdx >= 0 ? segments[lastIdx] : undefined;
+              let insertedBeforeClose = false;
+              if (lastSeg && lastSeg.type === 'text') {
+                const trailingText = lastSeg.content;
+                const descCloseMatch = trailingText.match(/^([\s\S]*?)(\n?\s*\}\s*\)\s*;?\s*)$/);
+                if (descCloseMatch && descCloseMatch[2].trim().length > 0) {
+                  const before = descCloseMatch[1];
+                  const close = descCloseMatch[2];
+                  segments.splice(lastIdx, 1,
+                    { type: 'text', content: before },
+                    { type: 'testCase', structure: newCase },
+                    { type: 'text', content: close }
+                  );
+                  insertedBeforeClose = true;
+                }
+              }
+              if (!insertedBeforeClose) {
+                segments.push({ type: 'testCase', structure: newCase });
+              }
+            }
+            console.log(`  ${GREEN}+ Created new test case for ${sug.requirementId} in ${path.basename(filePath)}${RESET}`);
+          }
+        }
+      }
+    }
+
+    let fileContent = reconstructTestFile(segments);
+
+    let imports = '';
+    if (fileContent.includes('config.') && !fileContent.includes('import { config }')) {
+      const configPath = findConfigFilePath(projectRoot) || path.join(projectRoot, 'config.ts');
+      const relativeConfigPath = path.relative(path.dirname(filePath), configPath);
+      let importConfigPath = relativeConfigPath.replace(/\\/g, '/');
+      if (importConfigPath.endsWith('.ts')) {
+        importConfigPath = importConfigPath.substring(0, importConfigPath.length - 3);
+      }
+      if (!importConfigPath.startsWith('.') && !importConfigPath.startsWith('/')) {
+        importConfigPath = './' + importConfigPath;
+      }
+      imports += `import { config } from '${importConfigPath}';\n`;
+    }
+
+    const resolvedLocators = resolveLocatorsPathForFile(filePath, projectRoot);
+    const locatorVarName = resolvedLocators.varName;
+
+    const locatorVarNameRegex = new RegExp(`\\b${locatorVarName}\\b`);
+    if (locatorVarNameRegex.test(fileContent) && !fileContent.includes(`import { ${locatorVarName} }`)) {
+      const relativeLocatorsPath = path.relative(path.dirname(filePath), resolvedLocators.path);
+      let importLocatorsPath = relativeLocatorsPath.replace(/\\/g, '/');
+      if (importLocatorsPath.endsWith('.ts')) {
+        importLocatorsPath = importLocatorsPath.substring(0, importLocatorsPath.length - 3);
+      }
+      if (!importLocatorsPath.startsWith('.') && !importLocatorsPath.startsWith('/')) {
+        importLocatorsPath = './' + importLocatorsPath;
+      }
+      imports += `import { ${locatorVarName} } from '${importLocatorsPath}';\n`;
+    }
+
+    if (imports) {
+      fileContent = imports + fileContent;
+    }
+
+    fileContent = fileContent.replace(/\n{3,}/g, '\n\n');
+    fs.writeFileSync(filePath, fileContent, 'utf-8');
+  }
 }

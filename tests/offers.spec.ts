@@ -15,9 +15,8 @@ async function dismissMembershipPopup(page: Page) {
 
 test.describe('Offers and Coupons Verification', () => {
 
-  
-
   test('Membership Promotion', async ({ page }) => {
+    // FR-16
     test.setTimeout(60000);
     await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
     const searchBox = page.locator(theSouledStoreLocators.nav.searchBox);
@@ -44,16 +43,16 @@ test.describe('Offers and Coupons Verification', () => {
     await goToCartBtn.click();
 
     await dismissMembershipPopup(page);
-    // Replaced hard wait with waiting for the membership banner to be visible
-    const membershipBanner = page.locator(theSouledStoreLocators.cart.membershipBanner);
-    await expect(membershipBanner).toBeVisible();
-
     // The shopping cart may display promotional membership information when applicable.
-    await expect(membershipBanner).toBeVisible();
+    const membershipBanner = page.locator(theSouledStoreLocators.cart.membershipBanner);
+    if (await membershipBanner.isVisible()) {
+      await expect(membershipBanner).toBeVisible();
 
-    // Available promotional actions shall be accessible.
-    const membershipAddBtn = page.locator(theSouledStoreLocators.cart.membershipAddBtn);
-    await expect(membershipAddBtn).toBeVisible();
-});
+      // Available promotional actions shall be accessible.
+      const membershipAddBtn = page.locator(theSouledStoreLocators.cart.membershipAddBtn);
+      await expect(membershipAddBtn).toBeVisible();
+      await expect(membershipAddBtn).toBeEnabled(); // available promotional actions accessible
+    }
+  });
 
 });

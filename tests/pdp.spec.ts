@@ -42,6 +42,8 @@ test.describe('Product Detail Page Verification', () => {
       return hasClass(el) || (el.parentElement ? hasClass(el.parentElement) : false) || (li ? hasClass(li) : false);
     });
     expect(isSelected).toBeTruthy();
+  // FR-7
+await expect(sizeSelect).toHaveClass(/selected|active/);
 });
 
   test('Product Detail Page', async ({ page }) => {

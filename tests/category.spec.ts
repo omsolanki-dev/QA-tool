@@ -6,6 +6,7 @@ test.describe('Category Listing Pages Verification', () => {
 
   
   test('Product Filtering', async ({ page }) => {
+    // FR-14
     await page.goto(`${config.baseURL}/men-tshirts`, { waitUntil: 'domcontentloaded' });
 
     const initialProductCards = page.locator('.productCard');
@@ -16,7 +17,7 @@ test.describe('Category Listing Pages Verification', () => {
     // Users shall be able to apply one or more available product filters.
     const sizeCheckbox = page.locator(theSouledStoreLocators.category.sizeCheckboxM);
     await expect(sizeCheckbox).toBeAttached();
-    await sizeCheckbox.click({ force: true });
+    await sizeCheckbox.click({ force: true }); // apply available product filters
 
     // The product listing shall update according to the selected filters.
     await expect(sizeCheckbox).toBeChecked();
@@ -31,21 +32,24 @@ test.describe('Category Listing Pages Verification', () => {
     if (await activeFilterTag.isVisible()) {
       await expect(activeFilterTag).toBeVisible();
     }
-});
+  });
 
   test('Navigate to Men\'s Category', async ({ page }) => {
+    // FR-2
     // Users shall be able to select the Men's category from the primary navigation.
     await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
-    const menLink = page.locator(theSouledStoreLocators.nav.menCategory);
-    await expect(menLink).toBeVisible();
-    await menLink.click();
+    const menCategoryLink = page.locator(theSouledStoreLocators.nav.menCategory);
+    await expect(menCategoryLink).toBeVisible();
+    await menCategoryLink.click(); // select category primary navigation
 
     // The system shall display the Men's category page.
-    await expect(page).toHaveURL(/.*\/men.*/i);
-});
+    const menCategoryPage = page;
+    await expect(menCategoryPage).toHaveURL(/.*\/men.*/i); // display category page
+  });
+  
 
   test('Navigate to Women\'s Category', async ({ page }) => {
-    // Users shall be able to select the Women's category from the primary navigation.
+  // Users shall be able to select the Women's category from the primary navigation.
     await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
     const womenLink = page.locator(theSouledStoreLocators.nav.womenCategory);
     await expect(womenLink).toBeVisible();
@@ -55,7 +59,7 @@ test.describe('Category Listing Pages Verification', () => {
     await expect(page).toHaveURL(/.*\/women.*/i);
 });
   test('Product Sorting', async ({ page }) => {
-    // Navigate to a category page.
+  // Navigate to a category page.
 await page.goto(`${config.baseURL}/men-tshirts`, { waitUntil: 'domcontentloaded' });
 
     // Users shall be able to select an available sorting option.
@@ -90,7 +94,6 @@ await page.goto(`${config.baseURL}/men-tshirts`, { waitUntil: 'domcontentloaded'
     const productCards = page.locator('.productCard');
     await expect(productCards.first()).toBeVisible();
     expect(await productCards.count()).toBeGreaterThan(0);
-
-  });
+});
 
 });

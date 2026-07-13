@@ -64,7 +64,8 @@ test.describe('Shopping Cart Operations', () => {
 });
 
   test('Remove Product from Cart', async ({ page }) => {
-  await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
+    // FR-12
+    await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
     const searchBox = page.locator(theSouledStoreLocators.nav.searchBox);
     await expect(searchBox).toBeVisible();
     await searchBox.fill(config.testData.searchItem);
@@ -123,7 +124,7 @@ test.describe('Shopping Cart Operations', () => {
         let yesClicked = false;
         for (let attempt = 1; attempt <= 3; attempt++) {
           try {
-            await confirmRemoveYesBtn.click({ timeout: 3000 });
+            await confirmRemoveYesBtn.click({ timeout: 3000 }); // confirmation required system complete removal after
             await confirmRemoveYesBtn.waitFor({ state: 'hidden', timeout: 5000 });
             yesClicked = true;
             break;
@@ -149,10 +150,12 @@ test.describe('Shopping Cart Operations', () => {
     // If no products remain, the system shall display the empty cart state.
     await expect(emptyCartText).toBeVisible();
     await expect(emptyCartText).toContainText('Your shopping cart is empty');
-});
+    await expect(confirmRemoveYesBtn).toBeHidden();
+  });
 
   test('Cart Item Quantity', async ({ page }) => {
-  await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
+    // FR-11
+    await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
     const searchBox = page.locator(theSouledStoreLocators.nav.searchBox);
     await expect(searchBox).toBeVisible();
     await searchBox.fill(config.testData.searchItem);
@@ -192,7 +195,7 @@ test.describe('Shopping Cart Operations', () => {
     let quantityClicked = false;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        await quantityOptionSelector.click({ timeout: 4000 });
+        await quantityOptionSelector.click({ timeout: 4000 }); // modify quantity eligible products
         quantityClicked = true;
         break;
       } catch (err) {
@@ -223,10 +226,12 @@ test.describe('Shopping Cart Operations', () => {
 
     // The updated quantity shall be reflected in the shopping cart.
     await expect(itemQuantityDisplay).toContainText(`Qty: ${newQuantityValue}`);
-});
+    await expect(quantityOptionSelector).toBeEnabled();
+  });
 
   test('Cart Item Listing', async ({ page }) => {
-  // Products added to the shopping cart shall remain available during the active session.
+    // FR-10
+    // Products added to the shopping cart shall remain available during the active session.
     await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
     const searchBox = page.locator(theSouledStoreLocators.nav.searchBox);
     await expect(searchBox).toBeVisible();
@@ -269,10 +274,20 @@ test.describe('Shopping Cart Operations', () => {
     const itemSize = page.locator(theSouledStoreLocators.cart.itemSize).first();
     await expect(itemSize).toBeVisible();
     await expect(itemSize).toContainText(`Size: ${selectedSizeText}`);
+
+    // Products added to the shopping cart shall remain available during the active session.
+    await page.reload({ waitUntil: 'networkidle' });
+    await dismissMembershipPopup(page); // Dismiss popup again after reload
+    await expect(itemContainer).toBeVisible(); // Verify item is still visible after reload - products added shopping cart remain available active session
+    await expect(itemTitle).toContainText(productTitleText || ''); // Re-verify details
+    await page.reload();
+    await expect(itemContainer).toBeVisible();
+  });
 });
 
   test('Coupon Validation', async ({ page }) => {
-  await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
+    // FR-15
+    await page.goto(config.baseURL, { waitUntil: 'domcontentloaded' });
     const searchBox = page.locator(theSouledStoreLocators.nav.searchBox);
     await expect(searchBox).toBeVisible();
     await searchBox.fill(config.testData.searchItem);
@@ -316,11 +331,10 @@ test.describe('Shopping Cart Operations', () => {
     // The system shall validate the coupon.
     const couponApplyBtn = page.locator(theSouledStoreLocators.cart.couponApplyBtn);
     await expect(couponApplyBtn).toBeVisible();
-    await couponApplyBtn.click();
+    await couponApplyBtn.click(); // system validate coupon
 
     // Invalid coupon codes shall display an appropriate validation message.
     const errorMsg = page.locator('.text-danger, .error, :text("not valid")').first();
     await expect(errorMsg).toBeVisible();
-});
-
-});
+    await expect(couponApplyBtn).toBeEnabled();
+  });

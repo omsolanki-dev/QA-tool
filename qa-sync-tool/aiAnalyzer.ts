@@ -2,7 +2,8 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Requirement, ParsedTest, resolveLocatorsPathForFile, parseTestFileStructure, normalizeRequirementId, extractAllRequirementIds, findConfigFilePath, findLocatorsFilePath, scanAllProjectFiles } from './testScanner';
+import { Requirement, ParsedTest, resolveLocatorsPathForFile, parseTestFileStructure, normalizeRequirementId, extractAllRequirementIds, findConfigFilePath, findLocatorsFilePath, scanAllProjectFiles, extractExecutableAtomics, findTestScripts } from './testScanner';
+import { CodeGenerationEngine } from './codeGenerator';
 
 dotenv.config();
 
@@ -26,216 +27,514 @@ export interface Suggestion {
   differencesFound?: string;
   impactAnalysis?: string;
   codeChangesRequired?: 'Yes' | 'No';
+  reason?: string;
   // Minimal-patch fields extracted from PROPOSED_CODE by the parser
   patchDiff?: string;   // unified diff block (PATCH_DIFF section)
   whyNeeded?: string;   // one-sentence reason (WHY_NEEDED section)
+  // Option 2 fields
+  proposedCodeOpt2?: string;
+  patchDiffOpt2?: string;
+  whyNeededOpt2?: string;
+  classification?: string;
+  detectedChanges?: string;
 }
 
-interface ValidationResult {
-  passed: boolean;
-  reason?: string;
+// Stable mapping between previous requirement IDs and current requirement IDs for the active run
+export const prevIdToCurrIdMap = new Map<string, string>();
+export const currIdToPrevIdMap = new Map<string, string>();
+// Stable mapping between previous requirement fingerprints and current requirement fingerprints for the active run
+export const prevFingerprintToCurrFingerprintMap = new Map<string, string>();
+export const currFingerprintToPrevFingerprintMap = new Map<string, string>();
+export interface RequirementDiff {
+  id: string;
+  classification: 'ADD' | 'MODIFY' | 'REVIEW' | 'IN_SYNC';
+  changedFields: {
+    field: 'Title' | 'Goal' | 'Requirement' | 'Expected Result';
+    oldVal: string;
+    newVal: string;
+  }[];
 }
 
-async function validateCoverageWithGemini(
-  apiKey: string,
-  req: Requirement,
-  testCode: string
-): Promise<ValidationResult> {
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-2.5-flash',
-    generationConfig: { temperature: 0.0 }
-  });
+export function compareRequirementDocuments(
+  prevReqs: Requirement[],
+  currReqs: Requirement[]
+): Map<string, RequirementDiff> {
+  prevIdToCurrIdMap.clear();
+  currIdToPrevIdMap.clear();
+  prevFingerprintToCurrFingerprintMap.clear();
+  currFingerprintToPrevFingerprintMap.clear();
+  const diffs = new Map<string, RequirementDiff>();
 
-  const prompt = [
-    `ROLE: You are an expert QA validation engine.`,
-    `TASK: Verify if the provided Playwright test code explicitly covers and satisfies the specific requirement below.`,
-    ``,
-    `REQUIREMENT:`,
-    `ID: ${req.id}`,
-    `Title: ${req.title}`,
-    `Description: ${req.description}`,
-    ``,
-    `TEST CODE:`,
-    testCode,
-    ``,
-    `CRITICAL CRITERIA:`,
-    `1. The test code must contain a specific, executable Playwright action or assertion (e.g. expect(...), page.locator(), click(), fill()) that validates the core behavior described by this specific requirement.`,
-    `2. Do NOT apply generic rules. Do NOT require unrelated assertions or validations. Only determine what is actually needed to satisfy this specific requirement.`,
-    `3. If the test code just navigates or performs setup but does not assert or interact with this specific feature, it is FAILED.`,
-    `4. If the test body is empty, contains only comments, or is a placeholder/TODO, it is FAILED.`,
-    ``,
-    `RESPONSE FORMAT (You MUST follow this format exactly. Do not output markdown code blocks):`,
-    `If covered, reply with:`,
-    `PASSED`,
-    ``,
-    `If NOT covered, reply with:`,
-    `FAILED: <Reason explaining why the current implementation is insufficient, which requirement is not covered, and what executable validation/assertion/action is missing>`,
-  ].join('\n');
+  // ── Normalize whitespace/line-breaks/tabs so formatting-only changes are ignored ──
+  const norm = (s?: string): string =>
+    (s || '')
+      .replace(/\s+/g, ' ')
+      .trim();
 
-  try {
-    const result = await model.generateContent(prompt);
-    const text = result.response.text().trim();
-    if (text.startsWith('PASSED')) {
-      return { passed: true };
+  const normLower = (s?: string): string => norm(s).toLowerCase();
+
+  const cleanTitle = (title: string): string => {
+    return normLower(title).replace(/^(fr|ts|tc|r)-?\d+\s*[:\-]?\s*/, '');
+  };
+
+  const combinedText = (r: Requirement): string =>
+    [r.title, r.goal || '', r.description, r.expectedResult || ''].join(' \n ');
+
+  const prevUnmatched = new Set<number>(prevReqs.map((_, i) => i));
+  const currUnmatched = new Set<number>(currReqs.map((_, i) => i));
+  const matches: { prevIdx: number; currIdx: number }[] = [];
+
+  // ── PASS 1 — Exact content fingerprint match ───────────────────────────────────
+  for (const pIdx of Array.from(prevUnmatched)) {
+    const prev = prevReqs[pIdx];
+    if (!prev.fingerprint) continue;
+
+    for (const cIdx of Array.from(currUnmatched)) {
+      const curr = currReqs[cIdx];
+      if (curr.fingerprint === prev.fingerprint) {
+        matches.push({ prevIdx: pIdx, currIdx: cIdx });
+        prevUnmatched.delete(pIdx);
+        currUnmatched.delete(cIdx);
+        break;
+      }
+    }
+  }
+
+  // ── PASS 2 — Exact clean title match (ignoring ID prefix) ────────────────────
+  for (const pIdx of Array.from(prevUnmatched)) {
+    const prev = prevReqs[pIdx];
+    const prevClean = cleanTitle(prev.title);
+    if (!prevClean) continue;
+
+    for (const cIdx of Array.from(currUnmatched)) {
+      const curr = currReqs[cIdx];
+      if (cleanTitle(curr.title) === prevClean) {
+        matches.push({ prevIdx: pIdx, currIdx: cIdx });
+        prevUnmatched.delete(pIdx);
+        currUnmatched.delete(cIdx);
+        break;
+      }
+    }
+  }
+
+  // ── PASS 3 — Weighted fuzzy similarity, greedy one-to-one assignment ────────
+  interface Candidate { pIdx: number; cIdx: number; score: number; }
+  const candidates: Candidate[] = [];
+
+  for (const pIdx of Array.from(prevUnmatched)) {
+    const prev = prevReqs[pIdx];
+    for (const cIdx of Array.from(currUnmatched)) {
+      const curr = currReqs[cIdx];
+
+      const prevClean = cleanTitle(prev.title);
+      const currClean = cleanTitle(curr.title);
+
+      const titleSim = getJaccardSimilarity(prevClean, currClean);
+      const reqSim = getJaccardSimilarity(prev.description, curr.description);
+      const goalSim = getJaccardSimilarity(prev.goal || '', curr.goal || '');
+      const expSim = getJaccardSimilarity(prev.expectedResult || '', curr.expectedResult || '');
+      const overallSim = getJaccardSimilarity(combinedText(prev), combinedText(curr));
+
+      const score =
+        titleSim * 0.40 +
+        reqSim * 0.35 +
+        goalSim * 0.10 +
+        expSim * 0.10 +
+        overallSim * 0.05;
+
+      if (score >= 0.35) {
+        candidates.push({ pIdx, cIdx, score });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  for (const cand of candidates) {
+    if (!prevUnmatched.has(cand.pIdx) || !currUnmatched.has(cand.cIdx)) continue;
+    matches.push({ prevIdx: cand.pIdx, currIdx: cand.cIdx });
+    prevUnmatched.delete(cand.pIdx);
+    currUnmatched.delete(cand.cIdx);
+  }
+
+  // ── STORE MATCHED REQUIREMENT FINGERPRINT & ID MAPPING ────────────────────
+  for (const m of matches) {
+    const prev = prevReqs[m.prevIdx];
+    const curr = currReqs[m.currIdx];
+    prevFingerprintToCurrFingerprintMap.set(prev.fingerprint, curr.fingerprint);
+    currFingerprintToPrevFingerprintMap.set(curr.fingerprint, prev.fingerprint);
+    // Legacy ID support
+    prevIdToCurrIdMap.set(normalizeRequirementId(prev.id), normalizeRequirementId(curr.id));
+    currIdToPrevIdMap.set(normalizeRequirementId(curr.id), normalizeRequirementId(prev.id));
+  }
+
+  // ── Matched pairs → field-level diff (whitespace-normalized) ───────────────
+  for (const m of matches) {
+    const prev = prevReqs[m.prevIdx];
+    const curr = currReqs[m.currIdx];
+
+    const changedFields: {
+      field: 'Title' | 'Goal' | 'Requirement' | 'Expected Result';
+      oldVal: string;
+      newVal: string;
+    }[] = [];
+
+    if (norm(prev.title) !== norm(curr.title)) {
+      changedFields.push({ field: 'Title', oldVal: prev.title, newVal: curr.title });
+    }
+    if (norm(prev.goal) !== norm(curr.goal)) {
+      changedFields.push({ field: 'Goal', oldVal: prev.goal || '', newVal: curr.goal || '' });
+    }
+    if (norm(prev.description) !== norm(curr.description)) {
+      changedFields.push({ field: 'Requirement', oldVal: prev.description, newVal: curr.description });
+    }
+    if (norm(prev.expectedResult) !== norm(curr.expectedResult)) {
+      changedFields.push({ field: 'Expected Result', oldVal: prev.expectedResult || '', newVal: curr.expectedResult || '' });
+    }
+
+    const key = curr.fingerprint;
+
+    if (changedFields.length > 0) {
+      const onlyDocChanged = changedFields.every(
+        f => f.field === 'Title' || f.field === 'Goal' || f.field === 'Expected Result'
+      );
+      diffs.set(key, {
+        id: curr.id,
+        classification: onlyDocChanged ? 'REVIEW' : 'MODIFY',
+        changedFields
+      });
     } else {
-      const reason = text.replace(/^FAILED:\s*/i, '').trim();
-      return { passed: false, reason: reason || 'Required action or assertion is missing.' };
+      diffs.set(key, {
+        id: curr.id,
+        classification: 'IN_SYNC',
+        changedFields: []
+      });
     }
-  } catch (e: any) {
-    // Fallback to basic heuristics if the API call fails
-    const codeLower = testCode.toLowerCase();
-    if (isTestBodyEmptyOrTodo(testCode)) {
-      return { passed: false, reason: 'Test body is empty, placeholder, or only contains TODOs' };
-    }
-    if (!codeLower.includes('expect(')) {
-      return { passed: false, reason: 'Test does not contain any expect(...) assertions' };
-    }
-    return { passed: true };
   }
+
+  // ── Unmatched current requirements → ADD ────────────────────────────────────
+  for (const cIdx of currUnmatched) {
+    const curr = currReqs[cIdx];
+    diffs.set(curr.fingerprint, {
+      id: curr.id,
+      classification: 'ADD',
+      changedFields: [
+        { field: 'Requirement', oldVal: '', newVal: curr.description }
+      ]
+    });
+  }
+
+
+
+  return diffs;
 }
 
-async function generateTargetedPatch(
-  apiKey: string,
-  req: Requirement,
-  test: ParsedTest,
-  projectRoot: string
-): Promise<{ proposedCode: string; patchDiff: string; whyNeeded: string; locatorUpdates?: { key: string; value: string }[] }> {
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-2.5-flash',
-    generationConfig: { temperature: 0.0 }
-  });
+/**
+ * ORPHAN REQUIREMENT CLEANUP (deterministic, cache-independent).
+ *
+ * Scans the CURRENT test files' embedded requirement IDs (requirementBlocks) against
+ * the CURRENT active Requirement Document. Any ID still referenced in test code that
+ * is no longer an active requirement = orphan.
+ *
+ * Cache-independent by design: does NOT rely on .qa-sync-cache.json (prev vs curr diff),
+ * because that cache is overwritten every run regardless of whether the user applied a
+ * suggestion. Using live test content instead means a deleted requirement's orphan code
+ * stays flagged on every subsequent run until it is ACTUALLY removed from disk.
+ *
+ * - Test dedicated solely to deleted requirement(s) → suggest removing the entire test.
+ * - Test also covers active requirements → suggest removing only the orphaned block(s),
+ *   preserving the rest (handled naturally by applyChanges' block-level REMOVE logic).
+ */
+export function detectDeletedRequirementOrphans(
+  requirements: Requirement[],
+  prevRequirements: Requirement[],
+  tests: ParsedTest[]
+): Suggestion[] {
+  const suggestions: Suggestion[] = [];
 
-  // Read config and locators to inject context
-  let configContent = '';
-  try {
-    const configPath = findConfigFilePath(projectRoot);
-    if (configPath && fs.existsSync(configPath)) {
-      configContent = fs.readFileSync(configPath, 'utf-8');
+  // Helper to identify unique tests
+  const testKey = (t: ParsedTest) => `${t.filePath}::${t.title}`;
+
+  // Find all active tests from the final requirement-to-test mapping
+  const activeTests = new Set<string>();
+  for (const [reqId, test] of finalRequirementTestMapping.entries()) {
+    if (test) {
+      activeTests.add(testKey(test));
     }
-  } catch (e) { }
-
-  let allLocatorKeys = '';
-  try {
-    const resolved = resolveLocatorsPathForFile(test.filePath, projectRoot);
-    if (resolved && fs.existsSync(resolved.path)) {
-      const content = fs.readFileSync(resolved.path, 'utf-8');
-      const flatKeys: string[] = [];
-      const parentRegex = /(\w+)\s*:\s*\{/g;
-      let parentMatch;
-      while ((parentMatch = parentRegex.exec(content)) !== null) {
-        const p = parentMatch[1];
-        const startIdx = content.indexOf('{', parentMatch.index);
-        const endIdx = content.indexOf('}', startIdx);
-        const block = content.substring(startIdx, endIdx);
-        const childRegex = /\b(\w+)\s*:/g;
-        let childMatch;
-        while ((childMatch = childRegex.exec(block)) !== null) {
-          flatKeys.push(`${p}.${childMatch[1]}`);
-        }
-      }
-      allLocatorKeys = flatKeys.map(k => `- theSouledStoreLocators.${k}`).join('\n');
-    }
-  } catch (e) { }
-
-  const prompt = [
-    `ROLE: You are a senior QA automation engineer.`,
-    `TASK: Generate a MINIMAL PATCH to add missing coverage for requirement ${req.id} into the existing test case.`,
-    ``,
-    `REQUIREMENT:`,
-    `ID: ${req.id}`,
-    `Title: ${req.title}`,
-    `Description: ${req.description}`,
-    ``,
-    `EXISTING TEST CODE:`,
-    `File: ${path.basename(test.filePath)}`,
-    `Code:`,
-    test.fullText,
-    ``,
-    `ALL EXISTING LOCATOR KEYS (reuse these if possible, do not invent new ones):`,
-    allLocatorKeys || 'None defined.',
-    ``,
-    `RULES:`,
-    `1. Generate a MINIMAL PATCH only. Never regenerate the entire test case. Modify only the affected test block.`,
-    `2. No Markdown fences (e.g. \`\`\`typescript) inside executable code.`,
-    `3. Verify if every locator already exists. If not, add to LOCATOR_UPDATES.`,
-    `4. No variable redeclarations (reuse existing variables like page, mainImage, etc.).`,
-    `5. Output must use this exact format:`,
-    ``,
-    `PROPOSED_CODE:`,
-    `<the minimal TypeScript code patch with the missing assertions/actions>`,
-    ``,
-    `PATCH_DIFF:`,
-    `@@ -1,1 +1,1 @@`,
-    `<unified diff showing the insertion>`,
-    ``,
-    `WHY_NEEDED:`,
-    `Satisfy missing requirement ${req.id} in test.`,
-    ``,
-    `LOCATOR_UPDATES:`,
-    `None`,
-  ].join('\n');
-
-  try {
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
-
-    const extractField = (txt: string, field: string, nextFields: string[]) => {
-      const idx = txt.indexOf(field + ':');
-      if (idx === -1) return '';
-      const start = idx + field.length + 1;
-      let end = txt.length;
-      for (const nf of nextFields) {
-        const nidx = txt.indexOf(nf + ':', start);
-        if (nidx !== -1 && nidx < end) {
-          end = nidx;
-        }
-      }
-      return txt.substring(start, end).trim();
-    };
-
-    let proposedCodeRaw = extractField(text, 'PROPOSED_CODE', ['PATCH_DIFF']);
-    let patchDiff = extractField(text, 'PATCH_DIFF', ['WHY_NEEDED']);
-    let whyNeeded = extractField(text, 'WHY_NEEDED', ['LOCATOR_UPDATES']);
-    let locatorUpdatesRaw = extractField(text, 'LOCATOR_UPDATES', []);
-
-    proposedCodeRaw = proposedCodeRaw.replace(/^```[a-z]*\n?/gim, '').replace(/\n?```$/gim, '').trim();
-
-    const locatorUpdates: { key: string; value: string }[] = [];
-    if (locatorUpdatesRaw && locatorUpdatesRaw.toLowerCase() !== 'none') {
-      const lines = locatorUpdatesRaw.split('\n');
-      for (const line of lines) {
-        const parts = line.split(':');
-        if (parts.length >= 2) {
-          const key = parts[0].replace(/^-\s*/, '').trim();
-          const value = parts.slice(1).join(':').trim();
-          if (key && value) {
-            locatorUpdates.push({ key, value });
-          }
-        }
-      }
-    }
-
-    return {
-      proposedCode: proposedCodeRaw,
-      patchDiff,
-      whyNeeded: whyNeeded || `Satisfy missing requirement ${req.id}`,
-      locatorUpdates: locatorUpdates.length > 0 ? locatorUpdates : undefined
-    };
-  } catch (e: any) {
-    console.warn(`    ⚠️ Targeted patch generation failed: ${e.message || e}`);
-    return {
-      proposedCode: `// TODO: Manual implementation required for ${req.id}`,
-      patchDiff: `@@ -1,1 +1,1 @@\n+ // TODO: Manual implementation required for ${req.id}`,
-      whyNeeded: `Targeted generation failed: ${e.message || e}`
-    };
   }
+
+  const isBlockActive = (bid: string, test: ParsedTest): boolean => {
+    const normId = normalizeRequirementId(bid);
+
+    // 1. Resolve old ID → new ID via the cache diff map
+    const currId = prevIdToCurrIdMap.get(normId) || normId;
+    const req = requirements.find(r => normalizeRequirementId(r.id) === currId);
+    if (req) {
+      const matchedTest = finalRequirementTestMapping.get(req.fingerprint);
+      if (matchedTest && matchedTest.filePath === test.filePath && matchedTest.title === test.title) {
+        return true;
+      }
+    }
+
+    // 2. Fallback: find any active requirement whose mapped test has the same title as this test.
+    // This handles the case where the document switched numbering schemes (e.g. FR-1 → I)
+    // and the cache ID map doesn't exist yet (first run with a new document).
+    for (const [fingerprint, mappedTest] of finalRequirementTestMapping.entries()) {
+      if (mappedTest && mappedTest.title === test.title && mappedTest.filePath === test.filePath) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  for (const test of tests) {
+    const isTestActive = activeTests.has(testKey(test));
+
+    if (!isTestActive) {
+      // Unmapped Test -> Orphan Test
+      // Suggest removing the entire test case
+      suggestions.push({
+        requirementId: test.requirementId || 'UNMAPPED',
+        action: 'REMOVE',
+        title: `Orphan test: ${test.title}`,
+        testTitle: test.title,
+        implementationSummary: `"${test.title}" in ${path.basename(test.filePath)}`,
+        description:
+          `• Affected file: ${path.basename(test.filePath)}\n` +
+          `• Test: "${test.title}"\n` +
+          `• Reason: This test does not map to any active requirement in the Requirement Document. The entire test case will be removed.`,
+        filePath: test.filePath,
+        startLine: test.startLine,
+        endLine: test.endLine,
+        originalCode: test.fullText,
+        classification: 'ORPHAN',
+        codeChangesRequired: 'Yes'
+      });
+    } else if (test.requirementBlocks && test.requirementBlocks.length > 0) {
+      // Mapped Test -> Check for individual orphan blocks
+      const orphanIds = Array.from(new Set(
+        test.requirementBlocks
+          .map(b => normalizeRequirementId(b.id))
+          .filter(id => id && !isBlockActive(id, test))
+      ));
+
+      if (orphanIds.length > 0) {
+        for (const orphanId of orphanIds) {
+          const deletedBlocks = test.requirementBlocks.filter(b => normalizeRequirementId(b.id) === orphanId);
+          const originalReqId = deletedBlocks[0]?.id || orphanId;
+          const codeToRemove = deletedBlocks.map(b => b.code).join('\n');
+
+          suggestions.push({
+            requirementId: originalReqId,
+            action: 'REMOVE',
+            title: `Orphan requirement block in: ${test.title}`,
+            testTitle: test.title,
+            implementationSummary: `"${test.title}" in ${path.basename(test.filePath)}`,
+            description:
+              `• Orphan requirement: ${originalReqId}\n` +
+              `• Affected file: ${path.basename(test.filePath)}\n` +
+              `• Test: "${test.title}" (still covers other active requirements — only this block will be removed)\n` +
+              `• Reason: Requirement ${originalReqId} does not map to any active requirement in the Requirement Document.\n` +
+              `• Code to remove (partial block only):\n${codeToRemove}`,
+            filePath: test.filePath,
+            startLine: test.startLine,
+            endLine: test.endLine,
+            originalCode: codeToRemove,
+            classification: 'ORPHAN',
+            codeChangesRequired: 'Yes'
+          });
+        }
+      }
+    }
+  }
+
+  return suggestions;
+}
+
+export function formatDetectedChanges(diff: RequirementDiff): string {
+  if (diff.classification === 'IN_SYNC') return 'None';
+
+  const lines: string[] = [];
+
+  for (const field of diff.changedFields) {
+    lines.push(`Section: ${field.field}`);
+    lines.push(`Old:\n${field.oldVal || 'None'}`);
+    lines.push(`New:\n${field.newVal || 'None'}\n`);
+  }
+
+  return lines.join('\n').trim();
+}
+
+
+
+function normalizeText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?"']/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getWordSet(text: string): Set<string> {
+  return new Set(text.split(' ').filter(w => w.length > 1));
+}
+
+function getJaccardSimilarity(textA: string, textB: string): number {
+  const setA = getWordSet(textA);
+  const setB = getWordSet(textB);
+  if (setA.size === 0 || setB.size === 0) return 0;
+  const intersection = new Set([...setA].filter(x => setB.has(x)));
+  const union = new Set([...setA, ...setB]);
+  return intersection.size / union.size;
+}
+
+function extractComments(testCode: string): string[] {
+  const comments: string[] = [];
+  const lines = testCode.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('//')) {
+      const clean = trimmed.replace(/^\/\/+\s*/, '').trim();
+      if (clean && clean.length > 5) comments.push(clean);
+    }
+  }
+  const blockCommentRegex = /\/\*([\s\S]*?)\*\//g;
+  let match;
+  while ((match = blockCommentRegex.exec(testCode)) !== null) {
+    const inner = match[1];
+    const innerLines = inner.split(/\r?\n/).map(l => l.replace(/^\s*\*\s*/, '').trim()).filter(l => l.length > 5);
+    comments.push(...innerLines);
+  }
+  return comments;
+}
+
+function checkForLocalChanges(
+  requirements: Requirement[],
+  tests: ParsedTest[],
+  missingLocators: { key: string; file: string }[]
+): boolean {
+  if (missingLocators && missingLocators.length > 0) {
+    return true;
+  }
+
+  const activeReqIds = new Set(requirements.map(r => normalizeRequirementId(r.id)));
+  for (const t of tests) {
+    for (const rid of t.requirementIds) {
+      if (rid && !activeReqIds.has(normalizeRequirementId(rid))) {
+        return true;
+      }
+    }
+    if (t.requirementBlocks) {
+      for (const b of t.requirementBlocks) {
+        if (b.id && !activeReqIds.has(normalizeRequirementId(b.id))) {
+          return true;
+        }
+      }
+    }
+  }
+
+  const matchedTests = new Set<ParsedTest>();
+  for (const req of requirements) {
+    const matched = findMatchedTest(req, tests);
+    if (matched) {
+      matchedTests.add(matched);
+    }
+  }
+  for (const t of tests) {
+    if (!matchedTests.has(t)) {
+      return true;
+    }
+  }
+
+  for (const req of requirements) {
+    const matched = findMatchedTest(req, tests);
+    if (!matched) {
+      return true;
+    }
+
+    const atomics = extractExecutableAtomics(req);
+    if (atomics.length === 0) {
+      continue;
+    }
+
+    const executableLines = matched.fullText.split('\n').filter(l => {
+      const trimmed = l.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return false;
+      return PLAYWRIGHT_EXEC_PATTERN.test(trimmed);
+    });
+
+    for (const atomicText of atomics) {
+      const terms = extractAtomicKeyTerms(atomicText);
+      if (terms.length < 2) {
+        continue;
+      }
+
+      let covered = false;
+      const INTERACTION_KEYWORDS = ['select', 'click', 'tap', 'choose', 'press', 'submit', 'enter', 'fill', 'type', 'navigate', 'open', 'locate'];
+      const PLAYWRIGHT_ACTIONS = ['.click', '.fill', '.press', '.goto', '.selectOption', '.hover', '.check', '.uncheck'];
+
+      const OUTCOME_KEYWORDS = ['display', 'show', 'visible', 'contain', 'verify', 'assert', 'should', 'shall', 'must', 'reflect', 'confirm', 'exist', 'be'];
+      const PLAYWRIGHT_ASSERTIONS = ['expect(', 'tobevisible', 'tohaveurl', 'tohavetext', 'tocontaintext', 'tobeenabled', 'tohavevalue', 'tobechecked', 'tohavecount'];
+
+      for (const line of executableLines) {
+        const lineLower = line.toLowerCase();
+        let hits = terms.filter(t => lineLower.includes(t)).length;
+
+        const hasInteractionVerb = terms.some(t => INTERACTION_KEYWORDS.includes(t));
+        const hasPlaywrightAction = PLAYWRIGHT_ACTIONS.some(a => lineLower.includes(a));
+        if (hasInteractionVerb && hasPlaywrightAction) {
+          hits += 1;
+        }
+
+        const hasOutcomeVerb = terms.some(t => OUTCOME_KEYWORDS.includes(t));
+        const hasPlaywrightAssertion = PLAYWRIGHT_ASSERTIONS.some(a => lineLower.includes(a));
+        if (hasOutcomeVerb && hasPlaywrightAssertion) {
+          hits += 1;
+        }
+
+        if (hits >= 2) {
+          covered = true;
+          break;
+        }
+      }
+
+      if (!covered) {
+        return true;
+      }
+    }
+
+    const comments = extractComments(matched.fullText);
+    const normComments = comments.map(c => ({
+      original: c,
+      normalized: normalizeText(c)
+    }));
+
+    for (const atomicText of atomics) {
+      const normAtomic = normalizeText(atomicText);
+      let bestScore = 0;
+      let matchedCommentNormalized = '';
+
+      for (let i = 0; i < normComments.length; i++) {
+        const score = getJaccardSimilarity(normAtomic, normComments[i].normalized);
+        if (score > bestScore) {
+          bestScore = score;
+          matchedCommentNormalized = normComments[i].normalized;
+        }
+      }
+
+      if (bestScore >= 0.35 && normAtomic !== matchedCommentNormalized) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 /**
  * Compares requirements with tests and generates suggestions.
- * Uses Gemini AI if GEMINI_API_KEY is available, otherwise falls back to static matching.
+ * Requires GEMINI_API_KEY to be set — throws if it is missing. There is no
+ * static-matching fallback; AI is mandatory for the reasoning/code-generation step.
  */
 export async function analyzeCoverage(
   requirements: Requirement[],
@@ -252,173 +551,558 @@ export async function analyzeCoverage(
     throw new Error("No active AI provider API key (GEMINI_API_KEY) was found in your environment/.env file. Please configure GEMINI_API_KEY to perform coverage analysis.");
   }
 
-  // 1. Log Parsed Requirements
-  console.log(`\n======================================================`);
-  console.log(`⚙️ DEBUG: REQUIREMENT ANALYSIS ENGINE VALIDATION LAYER`);
-  console.log(`======================================================`);
-  console.log(`\n📋 Parsed Requirements (${requirements.length}):`);
-  requirements.forEach(r => console.log(`   - [${r.id}] ${r.title}`));
+  finalRequirementTestMapping = buildFinalRequirementTestMapping(requirements, tests);
 
-  // 2. Log Parsed Test Coverage
-  console.log(`\n🧪 Parsed Test Coverage (${tests.length} tests found):`);
-  tests.forEach(t => {
-    console.log(`   - Test: "${t.title}" in ${path.basename(t.filePath)}`);
-    console.log(`     Explicit mapped requirement IDs: ${t.requirementIds.join(', ') || 'none'}`);
-  });
+  // Load previous snapshot from cache to perform local comparison
+  const cachePath = path.join(projectRoot, '.qa-sync-cache.json');
+  let prevRequirements: Requirement[] = [];
+  if (fs.existsSync(cachePath)) {
+    try {
+      prevRequirements = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+    } catch (e) {
+      // ignore
+    }
+  }
 
-  console.log(`\n  → Using Gemini AI for analysis...`);
+  const reqDiffs = compareRequirementDocuments(prevRequirements, requirements);
+  let rdActuallyChanged = false;
+  for (const diff of reqDiffs.values()) {
+    if (diff.classification !== 'IN_SYNC') {
+      rdActuallyChanged = true;
+      break;
+    }
+  }
+
+  // Deterministic, cache-independent orphan cleanup — must run every time.
+  const orphanRequirementCleanup = detectDeletedRequirementOrphans(requirements, prevRequirements, tests);
+
+  // Pre-check if any changes are present. Skip Gemini completely if everything is in sync.
+  if (!rdActuallyChanged && !checkForLocalChanges(requirements, tests, missingLocators) && orphanRequirementCleanup.length === 0) {
+    console.log(`  ✓ No changes detected. Skipping Gemini AI analysis...`);
+    const suggestions: Suggestion[] = [];
+    for (const req of requirements) {
+      const matched = findMatchedTest(req, tests)!;
+      suggestions.push({
+        requirementId: req.id,
+        action: 'NONE',
+        title: req.title,
+        description: [
+          `• Requirement:\n  ${req.id}: ${req.title}`,
+          `• Implementation:\n  All atomics covered.`,
+          `• Differences: No differences detected.`,
+          `• Impact Analysis:\n  None`,
+          `• Recommendation: IN_SYNC  |  Code Changes Required: No`,
+          `• Reason:\n  Requirement is fully covered and in sync.`,
+        ].join('\n'),
+        filePath: matched.filePath,
+        testTitle: matched.title,
+        originalCode: matched.fullText,
+        startLine: matched.startLine,
+        endLine: matched.endLine,
+        classification: 'IN_SYNC',
+        codeChangesRequired: 'No'
+      });
+    }
+    validateFinalSuggestions(requirements, suggestions);
+    return suggestions;
+  }
+
+  const isVerbose = process.env.QA_SYNC_VERBOSE === 'true';
+
+  if (isVerbose) {
+    // 1. Log Parsed Requirements
+    console.log(`\n======================================================`);
+    console.log(`⚙️ DEBUG: REQUIREMENT ANALYSIS ENGINE VALIDATION LAYER`);
+    console.log(`======================================================`);
+    console.log(`\n📋 Parsed Requirements (${requirements.length}):`);
+    requirements.forEach(r => console.log(`   - [${r.id}] ${r.title}`));
+
+    // 2. Log Parsed Test Coverage
+    console.log(`\n🧪 Parsed Test Coverage (${tests.length} tests found):`);
+    tests.forEach(t => {
+      console.log(`   - Test: "${t.title}" in ${path.basename(t.filePath)}`);
+      console.log(`     Explicit mapped requirement IDs: ${t.requirementIds.join(', ') || 'none'}`);
+    });
+
+    console.log(`\n  → Using Gemini AI for analysis...`);
+  }
   const rawSuggestions = await analyzeWithGemini(geminiKey, requirements, tests, rawRdContent, projectRoot, missingLocators, rdChanged);
+  const atomicCoverageReport = buildAtomicCoverageReport(requirements, tests);
 
-  // 3. Log AI Result (raw recommendations)
-  console.log(`\n🤖 AI Result (raw recommendations before post-AI validation):`);
-  rawSuggestions.forEach(sug => {
-    console.log(`   - [${sug.requirementId}] Title: "${sug.title}" → Action: ${sug.action}`);
-  });
-
-  // 4. Run the post-AI validation layer
-  console.log(`\n🔍 Running Post-AI Executable Code Validation...`);
-  const validatedSuggestions: Suggestion[] = [];
+  const validatedSuggestions: Suggestion[] = [...orphanRequirementCleanup];
 
   for (const sug of rawSuggestions) {
     const req = requirements.find(r => normalizeRequirementId(r.id) === normalizeRequirementId(sug.requirementId));
     if (!req) {
-      validatedSuggestions.push(sug);
+      // Skip deleted requirement suggestions from Gemini. Scanned orphan checks handle code removal.
       continue;
     }
 
-    // ── Find matched test using BOTH explicit tags AND title similarity ────
-    // Priority 1: Explicit FR-XX requirement tag in test comments/code
-    let matchedTest = tests.find(t =>
-      t.requirementIds.map(normalizeRequirementId).includes(normalizeRequirementId(req.id)) ||
-      t.requirementBlocks.some(b => normalizeRequirementId(b.id) === normalizeRequirementId(req.id))
-    );
+    // ── Find matched test using the single source of truth mapping ────
+    let matchedTest = findMatchedTest(req, tests);
 
-    // Priority 2: Title-based fuzzy matching (handles tests without explicit tags)
-    if (!matchedTest) {
-      const reqTitleNorm = req.title.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-      const reqWords = reqTitleNorm.split(/\s+/).filter(w => w.length >= 4);
-      let bestScore = 0;
-      for (const t of tests) {
-        const testTitleNorm = t.title.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-        const testWords = testTitleNorm.split(/\s+/);
-        const score = reqWords.filter(rw => testWords.some(tw => tw.includes(rw) || rw.includes(tw))).length;
-        if (score > bestScore && score >= 2) {
-          bestScore = score;
-          matchedTest = t;
-        }
-      }
-      // Exact title match as strongest fallback
-      if (!matchedTest) {
-        matchedTest = tests.find(t =>
-          t.title.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim() === reqTitleNorm
-        );
-      }
+    const clone = { ...sug };
+
+    // Force active requirements to NOT be ORPHAN
+    if (clone.classification === 'ORPHAN') {
       if (matchedTest) {
-        console.log(`   ℹ️  [${req.id}] Matched test by title: "${matchedTest.title}"`);
+        const diff = reqDiffs.get(req.fingerprint);
+        clone.classification = diff ? diff.classification : 'IN_SYNC';
+        clone.action = (clone.classification === 'MODIFY') ? 'MODIFY' : 'NONE';
+      } else {
+        clone.classification = 'ADD';
+        clone.action = 'ADD';
       }
     }
 
-    if (sug.action === 'NONE') {
-      // If the AI classified it as IN_SYNC/REVIEW (NONE), check if coverage is actually valid
+    // Validate / Override classification based on local atomic coverage
+    const localCoverage = atomicCoverageReport.results.find((r: any) => normalizeRequirementId(r.reqId) === normalizeRequirementId(req.id));
+    if (localCoverage && localCoverage.missingCount === 0 && matchedTest) {
+      if (clone.action === 'MODIFY' || clone.action === 'ADD') {
+        if (isVerbose) {
+          console.log(`   ⚙️ Local override: [${req.id}] has complete executable coverage. Overriding action to NONE.`);
+        }
+        clone.action = 'NONE';
+        clone.classification = 'IN_SYNC';
+        clone.codeChangesRequired = 'No';
+        clone.proposedCode = undefined;
+        clone.patchDiff = undefined;
+      }
+    }
+
+    if (clone.action === 'NONE') {
       if (!matchedTest) {
         console.log(`   ⚠️ Validation FAILED for [${req.id}]: classified as IN_SYNC but no test covers this requirement. Overriding to ADD.`);
-        const clone = { ...sug };
         clone.action = 'ADD';
         clone.codeChangesRequired = 'Yes';
         clone.differencesFound = `Validation override: No matching Playwright test maps to requirement ${req.id}. A new test must be created.`;
         clone.filePath = guessFilePath(req.id, req.title, tests.map(t => t.filePath));
-        clone.proposedCode = `test('${req.title}', async ({ page }) => {\n  // [${req.id}]\n  // TODO: Implement test for: ${req.description || req.title}\n});`;
-        validatedSuggestions.push(clone);
       } else {
-        // Validate that the matched test actually has executable assertions for this requirement
-        let valResult: { passed: boolean; reason: string } = { passed: true, reason: '' };
-        let valAttempt = 0;
-        const maxValRetries = 3;
-        while (valAttempt < maxValRetries) {
-          try {
-            const rawVal = await validateCoverageWithGemini(geminiKey, req, matchedTest.fullText);
-            valResult = { passed: rawVal.passed, reason: rawVal.reason ?? '' };
-            break;
-          } catch (valErr: any) {
-            const is429 = valErr?.message?.includes('429') || valErr?.message?.includes('quota');
-            valAttempt++;
-            if (is429 && valAttempt < maxValRetries) {
-              const waitMs = 65000 * valAttempt;
-              console.warn(`   ⏳ Rate limit hit validating [${req.id}]. Waiting ${waitMs / 1000}s before retry ${valAttempt}/${maxValRetries}...`);
-              await new Promise(r => setTimeout(r, waitMs));
-            } else {
-              console.warn(`   ⚠️ Could not validate [${req.id}] (${valErr.message || valErr}). Keeping AI classification.`);
-              valResult = { passed: true, reason: 'Validation skipped due to API error' };
-              break;
-            }
-          }
-        }
-
-        if (!valResult.passed) {
-          console.log(`   ⚠️ Validation FAILED for [${req.id}] inside test "${matchedTest.title}": ${valResult.reason}. Overriding to MODIFY.`);
-          const clone = { ...sug };
-          clone.action = 'MODIFY';
-          clone.codeChangesRequired = 'Yes';
-          clone.differencesFound = `Validation override: ${valResult.reason}`;
-          clone.filePath = matchedTest.filePath;
-          clone.testTitle = matchedTest.title;
-          clone.originalCode = matchedTest.fullText;
-          clone.startLine = matchedTest.startLine;
-          clone.endLine = matchedTest.endLine;
-
-          let patchAttempt = 0;
-          while (patchAttempt < maxValRetries) {
-            try {
-              console.log(`    → Requesting targeted patch generator for [${req.id}]...`);
-              const patch = await generateTargetedPatch(geminiKey, req, matchedTest, projectRoot);
-              clone.proposedCode = patch.proposedCode;
-              clone.patchDiff = patch.patchDiff;
-              clone.whyNeeded = patch.whyNeeded;
-              clone.locatorUpdates = patch.locatorUpdates;
-              break;
-            } catch (patchErr: any) {
-              const is429 = patchErr?.message?.includes('429') || patchErr?.message?.includes('quota');
-              patchAttempt++;
-              if (is429 && patchAttempt < maxValRetries) {
-                const waitMs = 65000 * patchAttempt;
-                console.warn(`   ⏳ Rate limit hit generating patch for [${req.id}]. Waiting ${waitMs / 1000}s before retry ${patchAttempt}/${maxValRetries}...`);
-                await new Promise(r => setTimeout(r, waitMs));
-              } else {
-                console.warn(`   ⚠️ Could not generate patch for [${req.id}] (${patchErr.message || patchErr}). Leaving code empty.`);
-                break;
-              }
-            }
-          }
-
-          validatedSuggestions.push(clone);
-        } else {
-          validatedSuggestions.push(sug);
-        }
-      }
-    } else {
-      // AI already classified as MODIFY/ADD/REMOVE — trust that classification.
-      // If the AI provided a wrong/missing target file, fix it using the matched test.
-      const clone = { ...sug };
-      if (matchedTest && (!clone.filePath || clone.filePath === tests[0]?.filePath)) {
         clone.filePath = matchedTest.filePath;
         clone.testTitle = matchedTest.title;
-        if (!clone.originalCode) clone.originalCode = matchedTest.fullText;
-        if (!clone.startLine) clone.startLine = matchedTest.startLine;
-        if (!clone.endLine) clone.endLine = matchedTest.endLine;
+        clone.originalCode = matchedTest.fullText;
+        clone.startLine = matchedTest.startLine;
+        clone.endLine = matchedTest.endLine;
       }
-      validatedSuggestions.push(clone);
+    } else {
+      if (matchedTest) {
+        clone.filePath = matchedTest.filePath;
+        clone.testTitle = matchedTest.title;
+        clone.originalCode = matchedTest.fullText;
+        clone.startLine = matchedTest.startLine;
+        clone.endLine = matchedTest.endLine;
+      } else if (clone.action === 'MODIFY') {
+        clone.action = 'ADD';
+        clone.filePath = guessFilePath(req.id, req.title, tests.map(t => t.filePath));
+      } else if (clone.action === 'ADD' && !clone.filePath) {
+        clone.filePath = guessFilePath(req.id, req.title, tests.map(t => t.filePath));
+      }
+    }
+
+    validatedSuggestions.push(clone);
+  }
+
+  // Deduplicate final suggestions
+  const uniqueSuggestions: Suggestion[] = [];
+  const seenKeys = new Set<string>();
+  for (const sug of validatedSuggestions) {
+    const normId = normalizeRequirementId(sug.requirementId);
+    const key = sug.classification === 'ORPHAN'
+      ? `${normId}::orphan::${sug.filePath}::${sug.testTitle}`
+      : normId;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      uniqueSuggestions.push(sug);
     }
   }
 
+  if (isVerbose) {
+    console.log(`\n🔒 Final Validated Result:`);
+    uniqueSuggestions.forEach(sug => {
+      console.log(`   - [${sug.requirementId}] Title: "${sug.title}" → Action: ${sug.action}`);
+    });
+    console.log(`======================================================\n`);
+  }
 
-  // 5. Log Final Validated Result
-  console.log(`\n🔒 Final Validated Result:`);
-  validatedSuggestions.forEach(sug => {
-    console.log(`   - [${sug.requirementId}] Title: "${sug.title}" → Action: ${sug.action}`);
-  });
-  console.log(`======================================================\n`);
+  validateFinalSuggestions(requirements, uniqueSuggestions);
 
-  return validatedSuggestions;
+  return uniqueSuggestions;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ATOMIC-LEVEL COVERAGE ENGINE
+// Completely stateless — recomputed fresh on every invocation.
+// Uses RD document structure (not verb heuristics) to identify executable atomics.
+// Coverage is scoped to the matched test only — not the entire project.
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface AtomicCoverageEntry {
+  label: string;       // [A1], [A2] …
+  text: string;        // The atomic statement text
+  covered: boolean;
+  evidence?: string;   // Exact Playwright line providing coverage
+}
+
+interface RequirementAtomicCoverage {
+  reqId: string;
+  reqTitle: string;
+  matchedTestTitle?: string;
+  matchedTestFile?: string;
+  atomics: AtomicCoverageEntry[];
+  missingCount: number;
+}
+
+export interface RequirementChangeReport {
+  reqId: string;
+  reqTitle: string;
+  changeType: 'ADDED_REQUIREMENT' | 'DELETED_REQUIREMENT' | 'MODIFIED' | 'UNCHANGED';
+  changedLines: { type: 'added' | 'removed' | 'changed'; text: string; before?: string }[];
+}
+
+// Playwright executable line patterns
+const PLAYWRIGHT_EXEC_PATTERN = /expect\s*\(|toBeVisible|toHaveURL|toHaveText|toHaveValue|toBeEnabled|toBeChecked|toHaveCount|toContainText|toHaveAttribute|toHaveTitle|\.click\s*\(|\.fill\s*\(|\.hover\s*\(|\.select|\.check\s*\(|\.uncheck\s*\(|\.dragTo\s*\(|locator\s*\(/i;
+
+// Stop-words for key-term extraction (used for behavioral matching)
+const ATOMIC_STOP_WORDS = new Set([
+  'shall', 'must', 'will', 'that', 'this', 'with', 'from', 'when', 'then',
+  'have', 'been', 'into', 'upon', 'each', 'over', 'also', 'both', 'more',
+  'user', 'users', 'page', 'should', 'would', 'could', 'which', 'where',
+  'able', 'make', 'need', 'only', 'such', 'some', 'does', 'were',
+  'their', 'there', 'these', 'those', 'about', 'after', 'before',
+  'during', 'while', 'until', 'every'
+]);
+
+function extractAtomicKeyTerms(sentence: string): string[] {
+  const words = sentence
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 4 && !ATOMIC_STOP_WORDS.has(w));
+  return [...new Set(words)].slice(0, 8);
+}
+
+/**
+ * Finds the matched test for a requirement.
+ * Priority 1: Explicit requirement tag match (FR-XX in test requirementIds)
+ * Priority 2: Title fuzzy match (≥2 significant words overlap)
+ * Returns the matched test or null.
+ */
+function getTitleWords(title: string): string[] {
+  const STOP_WORDS = new Set(['to', 'the', 'and', 'of', 'for', 'in', 'on', 'at', 'a', 'an', 'is', 'are', 'with', 'this', 'that', 'it', 'from', 'by', 'as', 'or']);
+  return title.toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .map(w => w.trim())
+    .filter(w => w.length > 0 && !STOP_WORDS.has(w));
+}
+
+export class MappingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MappingError';
+  }
+}
+
+export let finalRequirementTestMapping = new Map<string, ParsedTest | null>();
+
+export function buildFinalRequirementTestMapping(
+  requirements: Requirement[],
+  tests: ParsedTest[]
+): Map<string, ParsedTest | null> {
+  const mapping = new Map<string, ParsedTest | null>();
+
+  const norm = (s?: string): string =>
+    (s || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const normLower = (s?: string): string => norm(s).toLowerCase();
+
+  const cleanTitle = (title: string): string => {
+    return normLower(title).replace(/^(fr|ts|tc|r)-?\d+\s*:\s*/, '');
+  };
+
+  const combinedReqText = (r: Requirement): string =>
+    [r.title, r.goal || '', r.description, r.expectedResult || ''].join(' \n ');
+
+  const reqUnmatched = new Set<number>(requirements.map((_, i) => i));
+  const testUnmatched = new Set<number>(tests.map((_, i) => i));
+  const matches: { reqIdx: number; testIdx: number }[] = [];
+
+  // ── PASS 1 — Exact normalized title match (ignoring ID prefix) ──────────────
+  for (const rIdx of Array.from(reqUnmatched)) {
+    const req = requirements[rIdx];
+    const reqCleanTitle = cleanTitle(req.title);
+    if (!reqCleanTitle) continue;
+
+    for (const tIdx of Array.from(testUnmatched)) {
+      const test = tests[tIdx];
+      if (cleanTitle(test.title) === reqCleanTitle) {
+        matches.push({ reqIdx: rIdx, testIdx: tIdx });
+        reqUnmatched.delete(rIdx);
+        testUnmatched.delete(tIdx);
+        break;
+      }
+    }
+  }
+
+  // ── PASS 2 — Weighted fuzzy similarity match ────────────────────────────────
+  interface Candidate { reqIdx: number; testIdx: number; score: number; }
+  const candidates: Candidate[] = [];
+
+  for (const rIdx of Array.from(reqUnmatched)) {
+    const req = requirements[rIdx];
+    const reqWords = getTitleWords(req.title);
+    const reqClean = cleanTitle(req.title);
+
+    for (const tIdx of Array.from(testUnmatched)) {
+      const test = tests[tIdx];
+      const testClean = cleanTitle(test.title);
+
+      const titleSim = getJaccardSimilarity(reqClean, testClean);
+      
+      const testWords = getTitleWords(test.title);
+      const overlapWords = reqWords.filter(rw => testWords.includes(rw)).length;
+      const wordSim = testWords.length > 0 ? overlapWords / Math.max(reqWords.length, testWords.length) : 0;
+
+      const contentSim = getJaccardSimilarity(combinedReqText(req), test.fullText);
+
+      const score = titleSim * 0.40 + wordSim * 0.40 + contentSim * 0.20;
+
+      if (score >= 0.25) {
+        candidates.push({ reqIdx: rIdx, testIdx: tIdx, score });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  for (const cand of candidates) {
+    if (!reqUnmatched.has(cand.reqIdx) || !testUnmatched.has(cand.testIdx)) continue;
+    matches.push({ reqIdx: cand.reqIdx, testIdx: cand.testIdx });
+    reqUnmatched.delete(cand.reqIdx);
+    testUnmatched.delete(cand.testIdx);
+  }
+
+  // Populate the final mapping
+  for (const req of requirements) {
+    mapping.set(req.fingerprint, null);
+  }
+  for (const m of matches) {
+    const req = requirements[m.reqIdx];
+    const test = tests[m.testIdx];
+    mapping.set(req.fingerprint, test);
+  }
+
+  // Validate every mapping to ensure logical relation
+  for (const [reqFingerprint, test] of mapping.entries()) {
+    if (!test) continue;
+    const req = requirements.find(r => r.fingerprint === reqFingerprint)!;
+    
+    const reqClean = cleanTitle(req.title);
+    const testClean = cleanTitle(test.title);
+    const titleSim = getJaccardSimilarity(reqClean, testClean);
+    
+    const reqWords = getTitleWords(req.title);
+    const testWords = getTitleWords(test.title);
+    const overlapWords = reqWords.filter(rw => testWords.includes(rw)).length;
+    const wordSim = testWords.length > 0 ? overlapWords / Math.max(reqWords.length, testWords.length) : 0;
+
+    const contentSim = getJaccardSimilarity(combinedReqText(req), test.fullText);
+    const score = titleSim * 0.40 + wordSim * 0.40 + contentSim * 0.20;
+
+    // Reject mapping if not logically related
+    if (score < 0.20 && reqClean !== testClean) {
+      throw new MappingError(
+        `Mapping validation failed: Requirement "${req.id}: ${req.title}" was matched to Test "${test.title}" in ${path.basename(test.filePath)}, but they are not logically related (similarity score: ${score.toFixed(2)}).`
+      );
+    }
+  }
+
+  return mapping;
+}
+
+function findMatchedTest(req: Requirement, tests: ParsedTest[]): ParsedTest | null {
+  return finalRequirementTestMapping.get(req.fingerprint) || null;
+}
+
+export function validateFinalSuggestions(
+  requirements: Requirement[],
+  suggestions: Suggestion[]
+): void {
+  const activeIds = new Set(requirements.map(r => normalizeRequirementId(r.id)));
+  const deletedIds = new Set<string>();
+
+
+
+  // Rule: Every active requirement appears only once (excluding ORPHAN suggestions).
+  const activeSeen = new Set<string>();
+  for (const sug of suggestions) {
+    if (sug.classification && sug.classification !== 'ORPHAN') {
+      const normId = normalizeRequirementId(sug.requirementId);
+      if (activeIds.has(normId)) {
+        if (activeSeen.has(normId)) {
+          throw new MappingError(
+            `Validation failed: Active requirement "${sug.requirementId}" appears multiple times in the suggestions.`
+          );
+        }
+        activeSeen.add(normId);
+      }
+    }
+  }
+}
+
+/**
+ * Phase 0 — Requirement Change Detection.
+ * Compares every requirement's current text against what was previously mapped
+ * in the test suite (via requirement tags and test titles).
+ * Detects: Added requirements, Deleted requirements (orphan tests), Modified lines.
+ * Completely stateless — only uses current RD and current test files.
+ */
+
+/**
+ * Phase 1 — Atomic Coverage Pre-Analysis.
+ * For each requirement:
+ *   1. Calls extractExecutableAtomics() (structure-based, not verb-based)
+ *   2. Finds the matched test (scoped to that test only — not entire project)
+ *   3. For each atomic, checks if the matched test has an EXECUTABLE Playwright line
+ *      (actual actions/assertions — not comments or test titles)
+ *      that corresponds to it
+ * Returns SECTION A — injected into AI prompt.
+ */
+function buildAtomicCoverageReport(
+  requirements: Requirement[],
+  tests: ParsedTest[]
+): { sectionText: string; results: RequirementAtomicCoverage[] } {
+  const results: RequirementAtomicCoverage[] = [];
+
+  for (const req of requirements) {
+    const matched = findMatchedTest(req, tests);
+    const atomics = extractExecutableAtomics(req);
+
+    // Get only the EXECUTABLE lines from the matched test (not comments, not titles)
+    const executableLines = matched
+      ? matched.fullText.split('\n').filter(l => {
+        const trimmed = l.trim();
+        // Skip comments
+        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return false;
+        // Must match a Playwright executable pattern
+        return PLAYWRIGHT_EXEC_PATTERN.test(trimmed);
+      })
+      : [];
+
+    const atomicEntries: AtomicCoverageEntry[] = atomics.map((text, idx) => {
+      const terms = extractAtomicKeyTerms(text);
+
+      if (terms.length < 2) {
+        return {
+          label: `[A${idx + 1}]`,
+          text,
+          covered: true,
+          evidence: '(statement too short for independent keyword match — assumed covered)'
+        };
+      }
+
+      let evidence: string | undefined;
+      const INTERACTION_KEYWORDS = ['select', 'click', 'tap', 'choose', 'press', 'submit', 'enter', 'fill', 'type', 'navigate', 'open', 'locate'];
+      const PLAYWRIGHT_ACTIONS = ['.click', '.fill', '.press', '.goto', '.selectOption', '.hover', '.check', '.uncheck'];
+
+      const OUTCOME_KEYWORDS = ['display', 'show', 'visible', 'contain', 'verify', 'assert', 'should', 'shall', 'must', 'reflect', 'confirm', 'exist', 'be'];
+      const PLAYWRIGHT_ASSERTIONS = ['expect(', 'tobevisible', 'tohaveurl', 'tohavetext', 'tocontaintext', 'tobeenabled', 'tohavevalue', 'tobechecked', 'tohavecount'];
+
+      for (const line of executableLines) {
+        const lineLower = line.toLowerCase();
+        let hits = terms.filter(t => lineLower.includes(t)).length;
+
+        // Check for interaction requirement match
+        const hasInteractionVerb = terms.some(t => INTERACTION_KEYWORDS.includes(t));
+        const hasPlaywrightAction = PLAYWRIGHT_ACTIONS.some(a => lineLower.includes(a));
+        if (hasInteractionVerb && hasPlaywrightAction) {
+          hits += 1;
+        }
+
+        // Check for outcome requirement match
+        const hasOutcomeVerb = terms.some(t => OUTCOME_KEYWORDS.includes(t));
+        const hasPlaywrightAssertion = PLAYWRIGHT_ASSERTIONS.some(a => lineLower.includes(a));
+        if (hasOutcomeVerb && hasPlaywrightAssertion) {
+          hits += 1;
+        }
+
+        // Require at least 2 matching key terms
+        if (hits >= 2) {
+          evidence = line.trim();
+          break;
+        }
+      }
+
+      return {
+        label: `[A${idx + 1}]`,
+        text,
+        covered: !!evidence,
+        evidence
+      };
+    });
+
+    const missingCount = atomicEntries.filter(a => !a.covered).length;
+    results.push({
+      reqId: req.id,
+      reqTitle: req.title,
+      matchedTestTitle: matched?.title,
+      matchedTestFile: matched ? path.basename(matched.filePath) : undefined,
+      atomics: atomicEntries,
+      missingCount
+    });
+  }
+
+  // Build SECTION A text for prompt injection
+  const sectionLines: string[] = [
+    '════════════════════════════════════════════════════════════════',
+    'SECTION A — ATOMIC COVERAGE PRE-ANALYSIS (stateless, current run only)',
+    '════════════════════════════════════════════════════════════════',
+    'Source: executable atomics extracted from RD structure only (body content).',
+    'Titles, Goals, Purpose, Notes, Expected Result headers, ALL-CAPS headings are EXCLUDED.',
+    'Coverage: checked against matched test\'s EXECUTABLE lines only (not entire project).',
+    'Executable lines = actual Playwright actions/assertions (NOT comments or test titles).',
+    '',
+    '━━━ MANDATORY RULES ━━━',
+    '1. For each requirement, SECTION A shows the matched test and its atomic coverage.',
+    '2. Every [Ax] marked ✗ MISSING MUST be listed in your ATOMIC CHECKS output.',
+    '3. NEVER classify as IN_SYNC if any [Ax] is ✗ MISSING.',
+    '4. Wording change only (behavior unchanged) → REVIEW. Behavior changed → MODIFY.',
+    '5. No matched test at all → ADD.',
+    '',
+  ];
+
+  for (const r of results) {
+    sectionLines.push(`[${r.reqId}] ${r.reqTitle}`);
+    if (r.matchedTestTitle) {
+      sectionLines.push(`  Matched test: "${r.matchedTestTitle}" in ${r.matchedTestFile}`);
+    } else {
+      sectionLines.push(`  Matched test: NONE — no test covers this requirement → classify as ADD`);
+    }
+
+    if (r.atomics.length === 0) {
+      sectionLines.push(`  Executable atomics: NONE extracted (requirement body may be structural only)`);
+    } else {
+      for (const a of r.atomics) {
+        if (a.covered) {
+          sectionLines.push(`  ${a.label} ✓ COVERED   → "${a.text}"`);
+          sectionLines.push(`           Evidence: ${a.evidence}`);
+        } else {
+          sectionLines.push(`  ${a.label} ✗ MISSING   → "${a.text}"`);
+          sectionLines.push(`           No executable Playwright line found in matched test.`);
+        }
+      }
+    }
+
+    if (r.missingCount === 0 && r.matchedTestTitle) {
+      sectionLines.push(`  ↳ All atomics covered. Verify exact wording alignment still holds.`);
+    } else if (r.missingCount > 0) {
+      sectionLines.push(`  ↳ ${r.missingCount} atomic(s) MISSING → classify as MODIFY (if test exists) or ADD (if no test).`);
+    }
+    sectionLines.push('');
+  }
+
+  return { sectionText: sectionLines.join('\n') + '\n', results };
 }
 
 /**
@@ -447,7 +1131,69 @@ export function buildUserAnalysisPrompt(
     appUrl = urlMatch[2];
   }
 
-  const requirementsText = rawRdContent || requirements.map(r => `${r.id}: ${r.title}\n${r.description}`).join('\n\n');
+  const requirementsText = requirements.map(r =>
+    `ID: ${r.id}\n` +
+    `Title: ${r.title}\n` +
+    `Goal: ${r.goal || 'None'}\n` +
+    `Requirement: ${r.description}\n` +
+    `Expected Result: ${r.expectedResult || 'None'}`
+  ).join('\n\n');
+
+  // Identify deleted requirements and orphan test cases
+  const activeReqIds = new Set(requirements.map(r => normalizeRequirementId(r.id)));
+  const testReqIds = new Set<string>();
+  for (const t of tests) {
+    if (t.requirementIds) {
+      for (const id of t.requirementIds) {
+        if (id) testReqIds.add(normalizeRequirementId(id));
+      }
+    }
+    if (t.requirementBlocks) {
+      for (const b of t.requirementBlocks) {
+        if (b.id) testReqIds.add(normalizeRequirementId(b.id));
+      }
+    }
+  }
+  const deletedReqIds: string[] = [];
+  for (const id of testReqIds) {
+    const norm = normalizeRequirementId(id);
+    if (!activeReqIds.has(norm)) {
+      deletedReqIds.push(id);
+    }
+  }
+
+  const matchedTests = new Set<ParsedTest>();
+  for (const req of requirements) {
+    const matched = findMatchedTest(req, tests);
+    if (matched) {
+      matchedTests.add(matched);
+    }
+  }
+
+  const orphanTests: ParsedTest[] = [];
+  for (const t of tests) {
+    if (!matchedTests.has(t)) {
+      orphanTests.push(t);
+    }
+  }
+
+  let deletedSection = '';
+  const deletedLines: string[] = [];
+
+  if (deletedReqIds.length > 0) {
+    deletedLines.push(`DELETED REQUIREMENT IDS (These requirement IDs are present in the test code/comments but are completely missing from the Requirement Document):`);
+    deletedReqIds.forEach(id => deletedLines.push(`- ${id}`));
+  }
+
+  if (orphanTests.length > 0) {
+    deletedLines.push(`\nDELETED/ORPHAN TEST CASES (These test cases exist in the codebase but do not correspond to any active requirement in the document):`);
+    orphanTests.forEach(t => deletedLines.push(`- Test Case: "${t.title}" in ${path.basename(t.filePath)}`));
+  }
+
+  if (deletedLines.length > 0) {
+    deletedSection = deletedLines.join('\n') + `\n\n` +
+      `CRITICAL: You MUST output a report block for each deleted requirement ID and deleted/orphan test case listed above. Use the requirement ID or the test case title as the block header (e.g. --- Social Media Navigation ---). Classify them as DELETED. Set ACTION to REMOVE. Do NOT generate proposed code. Suggest removing the test block.\n\n`;
+  }
 
   const testNames = tests.map(t => t.title);
   const testsSummary = testNames.length > 0
@@ -466,57 +1212,16 @@ export function buildUserAnalysisPrompt(
     specCode = 'No tests exist yet.';
   }
 
-  // ── Static pre-analysis: detect requirements with zero executable coverage ───────
-  // This runs BEFORE calling Gemini. For each requirement, we check whether the
-  // current spec code contains at least one expect() / .click() / .fill() / .goto()
-  // that plausibly validates the requirement's key terms.
-  // Requirements with NO such evidence are flagged as MANDATORY_MODIFY so that even
-  // a stale/cached Gemini response cannot cause them to be classified as IN_SYNC.
-  const specCodeLower = specCode.toLowerCase();
-  const mandatoryModify: { id: string; reason: string }[] = [];
+  // ── Phase 1: Atomic Coverage Pre-Analysis ─────────────────────────────────────────
+  // Uses structure-based extractExecutableAtomics (not verb heuristics).
+  // Coverage scoped to matched test only — not entire project.
+  // Completely stateless — no cache, fresh on every run.
+  const atomicCoverageReport = tests.length > 0
+    ? buildAtomicCoverageReport(requirements, tests)
+    : { sectionText: '', results: [] };
+  const sectionA = atomicCoverageReport.sectionText;
 
-  for (const req of requirements) {
-    // Extract the most meaningful words from the requirement title + description
-    const reqWords = (req.title + ' ' + req.description)
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter(w => w.length >= 4)
-      .filter(w => !['shall','must','will','that','this','with','from','when','then',
-                     'have','been','into','upon','each','over','also','both','more',
-                     'user','users','page'].includes(w));
 
-    // Collect the unique meaningful terms — deduplicated
-    const keyTerms = [...new Set(reqWords)].slice(0, 8);
-    if (keyTerms.length === 0) continue;
-
-    // Check if at least 2 key terms appear near an executable Playwright line
-    // (expect/click/fill/toBeVisible/toHaveURL/locator)
-    const playwrightLines = specCodeLower
-      .split('\n')
-      .filter(l => /expect|tobevisible|tohaveurl|tobeenabled|tohavetext|\.click|fill|locator/.test(l));
-
-    const coverageHits = keyTerms.filter(term =>
-      playwrightLines.some(l => l.includes(term))
-    );
-
-    // Heuristic: if fewer than 2 key terms appear in ANY executable line → uncovered
-    if (coverageHits.length < 2 && keyTerms.length >= 3) {
-      mandatoryModify.push({
-        id: req.id,
-        reason: `Static pre-analysis: key terms [${keyTerms.slice(0, 4).join(', ')}] ` +
-                `not found in any executable Playwright line in the current spec code.`
-      });
-    }
-  }
-
-  const mandatoryModifySection = mandatoryModify.length > 0
-    ? `\nMANDATORY_MODIFY (static pre-analysis — these requirements have NO executable coverage in the current code):\n` +
-      `CRITICAL: You MUST classify ALL of the following as MODIFY or ADD. ` +
-      `Classifying any of these as IN_SYNC is a critical error — the current spec code was verified to ` +
-      `contain no executable Playwright assertion that covers them.\n` +
-      mandatoryModify.map(m => `- ${m.id}: ${m.reason}`).join('\n') + '\n'
-    : '';
 
   // ── Build a test→requirement mapping table ────────────────────────────────
   // When tests have no embedded requirement IDs (e.g. after IDs were removed from
@@ -530,26 +1235,24 @@ export function buildUserAnalysisPrompt(
     const usedReqIds = new Set<string>();
 
     for (const t of tests) {
-      const testTitleLower = t.title.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
-      const testWords = testTitleLower.split(/\s+/).filter(w => w.length >= 3);
+      const testWords = getTitleWords(t.title);
 
       let bestReqId = '';
       let bestScore = 0;
+      let minScore = 2;
 
       for (const req of requirements) {
-        const reqCombined = (req.id + ' ' + req.title).toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
-        let score = 0;
-        for (const word of testWords) {
-          if (reqCombined.includes(word)) score++;
-        }
-        if (score > bestScore) {
+        const reqWords = getTitleWords(req.title);
+        const score = reqWords.filter(rw => testWords.includes(rw)).length;
+        const potentialMin = Math.min(reqWords.length, testWords.length, 2);
+        if (score > bestScore && score >= potentialMin) {
           bestScore = score;
           bestReqId = req.id;
+          minScore = potentialMin;
         }
       }
 
-      // Raise threshold to ≥2 to prevent single-word false links between tests and requirements.
-      if (bestReqId && bestScore >= 2) {
+      if (bestReqId && bestScore >= minScore) {
         mappingLines.push(`- Test: "${t.title}"  →  Candidate Requirement: ${bestReqId}`);
         // Attach the mapped ID to the parsed test so the rest of the pipeline can use it.
         if (!t.requirementIds.includes(bestReqId)) {
@@ -609,10 +1312,8 @@ export function buildUserAnalysisPrompt(
   // Build list of ALL existing locator keys for the AI to validate against
   let allLocatorKeys = '';
   for (const locInfo of uniqueLocators.values()) {
-    const keyMatches = locInfo.content.match(/\b(\w+)\s*:\s*\{[^}]*?\b(\w+)\s*:/gms) || [];
     const flatKeys: string[] = [];
     const parentRegex = /(\w+)\s*:\s*\{/g;
-    const childRegex = /\b(\w+)\s*:/g;
     let parentMatch;
     while ((parentMatch = parentRegex.exec(locInfo.content)) !== null) {
       const parent = parentMatch[1];
@@ -683,10 +1384,10 @@ export function buildUserAnalysisPrompt(
     "EVERY RUN IS A COMPLETELY FRESH ANALYSIS. There is NO state between runs.\n" +
     "\n" +
     "MANDATORY: You MUST read and analyze the EXACT CURRENT CONTENT of every file provided\n" +
-    "in this prompt. The source of truth is ONLY:\n" +
-    "  1. The REQUIREMENTS DOCUMENT text in this prompt\n" +
-    "  2. The EXISTING TEST CODE text in this prompt\n" +
-    "  3. The ADDITIONAL CONTEXT (locators, config) text in this prompt\n" +
+    "in this prompt. The source of truth is strictly defined as follows:\n" +
+    "  - Source of Truth for Requirements: ONLY the REQUIREMENTS DOCUMENT text in this prompt.\n" +
+    "  - Source of Truth for current coverage: ONLY the Playwright EXISTING TEST CODE text in this prompt.\n" +
+    "  - The ADDITIONAL CONTEXT (locators, config) are strictly RAG/supporting context to help you generate correct code, not to define requirements or prove coverage.\n" +
     "\n" +
     "FORBIDDEN — The following are explicitly banned in every run:\n" +
     "  ✗ Reusing results, mappings, or classifications from any previous run\n" +
@@ -747,13 +1448,16 @@ export function buildUserAnalysisPrompt(
     `REQUIREMENTS DOCUMENT:\n${requirementsText}\n\n` +
     `EXISTING TEST NAMES:\n${testsSummary}\n\n` +
     testReqMappingSection +
+    deletedSection +
     `EXISTING SPEC FILES IN THIS PROJECT: ${existingSpecFileNames}\n\n` +
     `EXISTING TEST CODE (analyze ONLY what is literally written here — this is the current state of the codebase):\n${specCode}\n\n` +
     `ADDITIONAL CONTEXT FROM CODEBASE (locators, helpers, config):\n${ragText}\n\n` +
     (allLocatorKeys ? `ALL EXISTING LOCATOR KEYS (reference only — NEVER use keys or class names not found here):\n${allLocatorKeys}\n\n` : '') +
     projectFilesContext +
     missingLocatorsSection +
-    mandatoryModifySection +
+    sectionA +
+
+
 
     // ─────────────────────────────────────────────────────────────────
     // SECTION D: REQUIREMENT ANALYSIS RULES
@@ -846,7 +1550,8 @@ export function buildUserAnalysisPrompt(
     "      - Generate code only for MODIFY and ADD.\n" +
     "      - For MODIFY: output ONLY the minimal missing lines — the exact Playwright assertion/action for\n" +
     "        each uncovered atomic check [Ax]. Do NOT include unchanged surrounding code.\n" +
-    "      - For ADD: output a complete new test block. All helpers must already exist in the file.\n" +
+    "      - For ADD: Output a complete working implementation including imports, locators (listed in LOCATOR_UPDATES), helper methods, assertions, and the full Playwright test. The generated code must be complete, robust, and ready to run.\n" +
+    "      - If you cannot generate a complete implementation with high confidence, set CLASSIFICATION to MODIFY or ADD, explain what is missing in the REASON field, and set PROPOSED_CODE to: 'LOW_CONFIDENCE — <explain missing info>'.\n" +
     "      - Never generate code for REVIEW or IN_SYNC.\n" +
     "    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" +
     "    UNIFIED DIFF FORMAT (mandatory for all MODIFY patches):\n" +
@@ -907,17 +1612,63 @@ export function buildUserAnalysisPrompt(
     "    - Never mark a requirement as IN_SYNC because another similar requirement is covered.\n" +
     "    - Always report each requirement separately with its own atomic checks, classification, and code suggestion.\n\n" +
 
+    "D12. Atomic Coverage Protocol (uses SECTION A — MANDATORY):\n" +
+    "    SECTION A (above) contains a pre-computed, stateless atomic coverage report.\n" +
+    "    Every executable atomic in every requirement was individually checked against\n" +
+    "    ONLY the EXECUTABLE PLAYWRIGHT LINES in the MATCHED TEST (not entire project).\n" +
+    "    Non-executable content (Titles, Goals, Purpose, Notes, Expected Result headers,\n" +
+    "    ALL-CAPS headings) was EXCLUDED — only requirement body content was analyzed.\n" +
+    "\n" +
+    "    STEP 1 — Read SECTION A for each requirement before doing your own analysis.\n" +
+    "    STEP 2 — Evaluate executable coverage as a whole for each requirement:\n" +
+    "      - Distinguish interaction requirements (e.g. click a button, fill a field) from outcome requirements (e.g. page shows title, URL contains text).\n" +
+    "      - A Playwright action (click(), fill(), press(), selectOption(), goto(), hover(), check(), uncheck()) satisfies an interaction requirement by itself and does NOT require an additional assertion unless the requirement explicitly asks to verify the outcome.\n" +
+    "      - A Playwright assertion (expect(), toBeVisible(), toHaveURL(), toHaveText(), etc.) satisfies an outcome requirement.\n" +
+    "      - Do NOT require artificial assertions such as \"toBeClicked()\" or \"toHaveValue()\" when the existing Playwright action already proves the interaction.\n" +
+    "      - Multiple Playwright actions and assertions may collectively satisfy a single requirement.\n" +
+    "      - Only classify MODIFY when required executable behavior is genuinely missing. Otherwise prefer IN_SYNC.\n" +
+    "    STEP 3 — Wording changes (compare RD text vs what the matched test actually does):\n" +
+    "      - If wording changed but EXECUTABLE BEHAVIOR is identical (or satisfied by existing test steps) → REVIEW (no code change suggested)\n" +
+    "      - If wording change means the test targets incorrect behavior or fails → MODIFY\n" +
+    "    STEP 4 — Removed atomics: If an atomic statement was removed from the Requirement Document, stop analyzing that statement immediately. Do NOT report it as missing, do NOT generate a patch for it, and do NOT classify as MODIFY. Evaluate only the remaining atomic requirement statements. If the test still asserts it, treat it as REVIEW.\n" +
+    "    STEP 5 — Cumulative Navigation: Treat executable behavior as cumulative. A click() followed by a successful toHaveURL() satisfies a navigation and display requirement if the URL uniquely identifies the destination page. Do NOT require additional page-specific assertions unless the URL alone cannot reliably prove the correct page is displayed.\n" +
+    "\n" +
+    "    CLASSIFICATION DECISION TABLE (apply after reporting all atomics):\n" +
+    "    ┌──────────────────────────────────────────────────────────────────────┬───────────────┐\n" +
+    "    │ Situation                                                            │ Classification│\n" +
+    "    ├──────────────────────────────────────────────────────────────────────┼───────────────┤\n" +
+    "    │ All required executable behavior covered, wording behavior identical  │ IN_SYNC       │\n" +
+    "    │ Wording changed but executable behavior remains identical            │ REVIEW        │\n" +
+    "    │ Atomic removed from RD, test still asserts it                        │ REVIEW        │\n" +
+    "    │ Required functional action/assertion is genuinely missing            │ MODIFY        │\n" +
+    "    │ Word changed in RD, test now targets incorrect behavior              │ MODIFY        │\n" +
+    "    │ No matched test exists for this requirement at all                   │ ADD           │\n" +
+    "    └──────────────────────────────────────────────────────────────────────┴───────────────┘\n\n" +
+
+    "D13. Non-Executable Exclusion (MANDATORY):\n" +
+    "    The following are NEVER subject to coverage analysis:\n" +
+    "      - The requirement Title itself\n" +
+    "      - Lines starting with: Goal:, Goals:, Purpose:, Overview:, Note:, Notes:, Context:\n" +
+    "      - Expected Result: / Expected Results: header lines\n" +
+    "      - ALL-CAPS section headings\n" +
+    "      - Lines shorter than 10 characters\n" +
+    "    SECTION A already excludes these. Do NOT flag them as missing coverage.\n" +
+    "    Do NOT use the Title or Goal as evidence of executable coverage.\n\n" +
+
+
+
+
     // ─────────────────────────────────────────────────────────────────
     // SECTION E: EMPTY/STUB TEST WARNING (injected only when applicable)
     // ─────────────────────────────────────────────────────────────────
     (emptyTodosList
       ? "════════════════════════════════════════════════════════════════\n" +
-        "SECTION E — EMPTY/TODO STUB TESTS (CRITICAL)\n" +
-        "════════════════════════════════════════════════════════════════\n" +
-        "The following tests are currently empty TODO stubs with no actual implementation.\n" +
-        "You MUST classify them as MODIFIED (NOT IN_SYNC) and rewrite them under MODIFIED_TEST_CODE\n" +
-        "with a complete, fully functional Playwright implementation:\n" +
-        emptyTodosList + "\n"
+      "SECTION E — EMPTY/TODO STUB TESTS (CRITICAL)\n" +
+      "════════════════════════════════════════════════════════════════\n" +
+      "The following tests are currently empty TODO stubs with no actual implementation.\n" +
+      "You MUST classify them as MODIFIED (NOT IN_SYNC) and rewrite them under MODIFIED_TEST_CODE\n" +
+      "with a complete, fully functional Playwright implementation:\n" +
+      emptyTodosList + "\n"
       : "") +
 
     // ─────────────────────────────────────────────────────────────────
@@ -1005,8 +1756,8 @@ export function buildUserAnalysisPrompt(
     "     - Before declaring any variable (const, let), scan the EXISTING TEST CODE block currently in scope.\n" +
     "     - If a variable with the same name is already declared in the same test body, DO NOT redeclare it.\n" +
     "     - REUSE the existing variable directly. If the variable holds the wrong value, use a new name.\n" +
-    "     - FORBIDDEN: `const productTitle = ...` when `productTitle` is already declared in the same test.\n" +
-    "     - FORBIDDEN: `const mainImage = ...`, `const searchBox = ...`, `const firstProduct = ...` when\n" +
+    "     - FORBIDDEN: `const element = ...` when `element` is already declared in the same test.\n" +
+    "     - FORBIDDEN: `const selector = ...`, `const targetContainer = ...` when\n" +
     "       these are already declared earlier in the same test body.\n\n" +
 
     "F17. LOW_CONFIDENCE Locators — Never Use in Test Code (MANDATORY):\n" +
@@ -1077,79 +1828,67 @@ export function buildUserAnalysisPrompt(
     // ─────────────────────────────────────────────────────────────────
     // SECTION H: REQUIRED RESPONSE FORMAT
     // ─────────────────────────────────────────────────────────────────
-    "════════════════════════════════════════════════════════════════\n" +
-    "SECTION H — REQUIRED RESPONSE FORMAT\n" +
-    "════════════════════════════════════════════════════════════════\n" +
-    "For EVERY requirement in the document, output one block in the exact format below.\n" +
-    "Do NOT skip any requirement. Do NOT merge multiple requirements into one block.\n" +
-    "Every field is MANDATORY — write 'None' or 'No differences detected.' if empty.\n\n" +
+    "\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n" +
+    "SECTION H \u2014 REQUIRED RESPONSE FORMAT\n" +
+    "\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n" +
+    "For EVERY requirement in the document, AND for every requirement ID listed under DELETED REQUIREMENT IDS, output one block in the exact format below.\n" +
+    "If the requirement is deleted, write 'DELETED REQUIREMENT' under the REQUIREMENT: label.\n" +
+    "Do NOT skip any active or deleted requirement. Do NOT merge multiple requirements into one block.\n" +
+    "MANDATORY: Every field must be present. If no data, write 'None'.\n\n" +
     "--- <Requirement ID> ---\n" +
     "REQUIREMENT:\n" +
-    "<exact text of the requirement from the Requirement Document, verbatim>\n\n" +
-    "IMPLEMENTATION:\n" +
-    "<what the existing Playwright test currently does — summarize the test title, file, key actions, and assertions>\n" +
-    "<Write 'No test exists.' if there is no matching test.>\n\n" +
-    "DIFFERENCES:\n" +
-    "<List every detected difference as a bullet point, one per line. Include word changes, wording changes,>\n" +
-    "<added/removed steps, changed expected results, changed validations, changed assertions, comments, etc.>\n" +
-    "<Write 'No differences detected.' if the requirement and test match exactly.>\n\n" +
-    "IMPACT ANALYSIS:\n" +
-    "<Analyze whether the detected differences change the executable Playwright behavior.>\n" +
-    "<State explicitly: does the existing test behavior satisfy this requirement or not?>\n\n" +
+    "<exact verbatim text from the Requirement Document>\n\n" +
+    "MATCHED TEST: <\"test title\" in filename.spec.ts>  OR  'No test found.'\n\n" +
+    "ATOMIC CHECKS:\n" +
+    "List EVERY [Ax] from SECTION A for this requirement. Use this format per atomic:\n" +
+    "  [A1] \u2713 COVERED   \u2014 <atomic text>\n" +
+    "       Evidence: <exact Playwright line from the test>\n" +
+    "  [A2] \u2717 MISSING   \u2014 <atomic text>\n" +
+    "       Missing: <conceptual description of what is absent — keep it generic, do NOT write code snippets or specific API examples here>\n" +
+    "  [A3] \u26a0 WORDING   \u2014 <atomic text>\n" +
+    "       RD says: '<new wording>' | Test asserts: '<old wording>'\n" +
+    "       Behavioral impact: <Same behavior = REVIEW / Different behavior = MODIFY>\n" +
+    "(Write 'None extracted \u2014 requirement body is structural only.' if no atomics were found.)\n\n" +
+    "DETECTED_CHANGES:\n" +
+    "If the Requirement Document changed compared to the current test scripts/comments:\n" +
+    "For EVERY changed section (Title, Goal, Requirement, Expected Result), output EXACTLY in this format:\n" +
+    "  Section: <Title | Goal | Requirement | Expected Result>\n" +
+    "  Old:\n" +
+    "  <previous text>\n" +
+    "  New:\n" +
+    "  <current text>\n" +
+    "Do NOT print any generic message. Output only the sections that actually changed.\n" +
+    "If absolutely nothing changed, write 'None'.\n\n" +
     "CLASSIFICATION: <one of: IN_SYNC | REVIEW | MODIFY | ADD | DELETED>\n" +
-    "CODE_CHANGES_REQUIRED: <Yes | No>\n" +
-    "REASON:\n" +
-    "<Concise explanation of the classification decision.>\n\n" +
-    "[Include the following only if CLASSIFICATION is MODIFY or ADD:]\n" +
-    "TARGET_FILE: <e.g. cart.spec.ts>\n\n" +
+    "REASON: <one sentence citing the specific changes or [Ax] that drives this classification>\n\n" +
+    "[Include only if CLASSIFICATION is MODIFY or ADD:]\n" +
+    "TARGET_FILE: <e.g. navigation.spec.ts>\n\n" +
     "LOCATOR_UPDATES:\n" +
-    "[FR-XX] <parentObj>.<childKey>: <CSS or XPath selector>\n" +
-    "(Write 'None' if no locator changes are needed.)\n\n" +
+    "[FR-XX] <parentObj>.<childKey>: <CSS selector>\n" +
+    "(Write 'None' if not needed.)\n\n" +
     "CONFIG_UPDATES:\n" +
     "[FR-XX] <Config Key>: <value>\n" +
-    "(Write 'None' if no config changes are needed.)\n\n" +
+    "(Write 'None' if not needed.)\n\n" +
     "ENV_UPDATES:\n" +
     "[FR-XX] <Env Key>: <value>\n" +
-    "(Write 'None' if no env changes are needed.)\n\n" +
+    "(Write 'None' if not needed.)\n\n" +
     "PROPOSED_CODE:\n" +
-    "<MINIMAL PATCH only — for MODIFY: output ONLY the new/changed lines that are missing from the test body.\n" +
-    "Do NOT paste the full test function, describe block, imports, or unchanged lines.\n" +
-    "For ADD: output a complete new test block (test case only, no duplicate helpers/imports).\n" +
-    "Write 'None' if no code changes are needed.>\n" +
-    "\n" +
-    "[If CLASSIFICATION is MODIFY, also include:]\n" +
+    "<compilable Option 1 TypeScript code block — no markdown fences>\n\n" +
     "PATCH_DIFF:\n" +
-    "<unified diff showing only the changed lines with 2-3 lines of context; format:\n" +
-    "  @@ -N,M +N,M @@\n" +
-    "   (context)\n" +
-    "  -removed_line\n" +
-    "  +added_line>\n" +
-    "WHY_NEEDED: <one sentence: which atomic check [Ax] this satisfies and why the current code fails it.>\n"
+    "@@ -1,1 +1,1 @@\n" +
+    "<Option 1 unified diff block — write 'None' for new files>\n\n" +
+    "WHY_NEEDED:\n" +
+    "<why Option 1 is robust>\n\n" +
+    "PROPOSED_CODE_OPT2:\n" +
+    "<compilable Option 2 TypeScript code block — no markdown fences>\n\n" +
+    "PATCH_DIFF_OPT2:\n" +
+    "@@ -1,1 +1,1 @@\n" +
+    "<Option 2 unified diff block — write 'None' for new files>\n\n" +
+    "WHY_NEEDED_OPT2:\n" +
+    "<why Option 2 is robust/alternative approach>\n"
   );
 }
 
-/**
- * Helper to parse a requirement line containing an ID and an optional explanation/reason.
- */
-function parseRequirementLine(line: string): { id: string; text: string; filePath?: string } | null {
-  const match = line.match(/^[-*\s]*\b(R\d+|FR-\d+|TS-\d+|TC\-[A-Z0-9\-]+)\b(?:\s*\(([^)]+)\))?\s*[:\-]\s*(.+)$/i);
-  if (match) {
-    return {
-      id: match[1].toUpperCase(),
-      filePath: match[2] ? match[2].trim() : undefined,
-      text: match[3].trim()
-    };
-  }
-  const idOnlyMatch = line.match(/^[-*\s]*\b(R\d+|FR-\d+|TS-\d+|TC\-[A-Z0-9\-]+)\b(?:\s*\(([^)]+)\))?\s*$/i);
-  if (idOnlyMatch) {
-    return {
-      id: idOnlyMatch[1].toUpperCase(),
-      filePath: idOnlyMatch[2] ? idOnlyMatch[2].trim() : undefined,
-      text: ''
-    };
-  }
-  return null;
-}
 
 /**
  * Sanitizes unescaped quotes in test('title', ...) lines inside generated test code blocks.
@@ -1237,9 +1976,23 @@ function parseAndHydrateSuggestions(
   const suggestions: Suggestion[] = [];
   const existingFiles = Array.from(new Set(tests.map(t => t.filePath)));
 
+  // Load previous snapshot from cache to perform local comparison
+  const cachePath = path.join(process.cwd(), '.qa-sync-cache.json');
+  let prevRequirements: Requirement[] = [];
+  if (fs.existsSync(cachePath)) {
+    try {
+      prevRequirements = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+    } catch (e) {
+      // ignore
+    }
+  }
+  const reqDiffs = compareRequirementDocuments(prevRequirements, requirements);
+
   const getReqTitle = (reqId: string): string => {
     const found = requirements.find(r => r.id.toUpperCase() === reqId.toUpperCase());
-    return found ? found.title : `Requirement ${reqId}`;
+    if (found) return found.title;
+    const foundTest = tests.find(t => t.title.toUpperCase() === reqId.toUpperCase() || t.requirementIds.map(normalizeRequirementId).includes(normalizeRequirementId(reqId)));
+    return foundTest ? foundTest.title : reqId;
   };
 
   // ── Parse per-requirement structured blocks: --- <any header> --- ────────
@@ -1277,6 +2030,18 @@ function parseAndHydrateSuggestions(
       continue;
     }
 
+    // 3.5 Match by title against the known test cases (for deleted/orphan test cases)
+    const matchedTest = tests.find(t => {
+      const tTitle = t.title.toLowerCase();
+      return tTitle === strippedTitle
+        || strippedTitle.includes(tTitle)
+        || tTitle.includes(strippedTitle);
+    });
+    if (matchedTest) {
+      blockMatches.push({ id: matchedTest.requirementId || matchedTest.title, start: bm.index + bm[0].length });
+      continue;
+    }
+
     // 4. Try matching header against requirement title using word overlap (fuzzy fallback)
     const headerWords = strippedTitle.split(/\s+/).filter(w => w.length >= 4);
     if (headerWords.length > 0) {
@@ -1302,39 +2067,70 @@ function parseAndHydrateSuggestions(
       const blockEnd = bi + 1 < blockMatches.length ? blockMatches[bi + 1].start - blockMatches[bi + 1].id.length - 10 : text.length;
       const blockText = text.substring(blockStart, blockEnd);
 
-      const allFields = ['REQUIREMENT', 'IMPLEMENTATION', 'DIFFERENCES', 'IMPACT ANALYSIS',
-        'CLASSIFICATION', 'CODE_CHANGES_REQUIRED', 'REASON', 'TARGET_FILE',
-        'LOCATOR_UPDATES', 'CONFIG_UPDATES', 'ENV_UPDATES', 'PROPOSED_CODE'];
+      const allFields = [
+        'REQUIREMENT',
+        'MATCHED TEST',
+        'IMPLEMENTATION',
+        'ATOMIC CHECKS',
+        'DIFFERENCES',
+        'IMPACT ANALYSIS',
+        'DETECTED_CHANGES',
+        'CLASSIFICATION',
+        'CODE_CHANGES_REQUIRED',
+        'REASON',
+        'TARGET_FILE',
+        'LOCATOR_UPDATES',
+        'CONFIG_UPDATES',
+        'ENV_UPDATES',
+        'PROPOSED_CODE',
+        'PATCH_DIFF',
+        'WHY_NEEDED',
+        'PROPOSED_CODE_OPT2',
+        'PATCH_DIFF_OPT2',
+        'WHY_NEEDED_OPT2'
+      ];
 
-      const requirementText  = extractBlockField(blockText, 'REQUIREMENT', allFields.slice(1));
-      const implementationSummary = extractBlockField(blockText, 'IMPLEMENTATION', allFields.slice(2));
-      const differencesFound = extractBlockField(blockText, 'DIFFERENCES', allFields.slice(3));
-      const impactAnalysis   = extractBlockField(blockText, 'IMPACT ANALYSIS', allFields.slice(4));
-      const classificationRaw = extractBlockField(blockText, 'CLASSIFICATION', allFields.slice(5)).split('\n')[0].trim().toUpperCase();
-      const codeChangesRaw   = extractBlockField(blockText, 'CODE_CHANGES_REQUIRED', allFields.slice(6)).split('\n')[0].trim();
-      const reason           = extractBlockField(blockText, 'REASON', allFields.slice(7));
-      const targetFileRaw    = extractBlockField(blockText, 'TARGET_FILE', allFields.slice(8)).split('\n')[0].trim();
-      const locatorUpdatesRaw = extractBlockField(blockText, 'LOCATOR_UPDATES', allFields.slice(9));
-      const configUpdatesRaw  = extractBlockField(blockText, 'CONFIG_UPDATES', allFields.slice(10));
-      const envUpdatesRaw     = extractBlockField(blockText, 'ENV_UPDATES', allFields.slice(11));
-      const proposedCodeRaw   = extractBlockField(blockText, 'PROPOSED_CODE', []);
+      const requirementText = extractBlockField(blockText, 'REQUIREMENT', allFields.slice(1));
+      let implementationSummary = extractBlockField(blockText, 'MATCHED TEST', allFields.slice(3));
+      if (!implementationSummary) {
+        implementationSummary = extractBlockField(blockText, 'IMPLEMENTATION', allFields.slice(3));
+      }
+      let differencesFound = extractBlockField(blockText, 'ATOMIC CHECKS', allFields.slice(5));
+      if (!differencesFound) {
+        differencesFound = extractBlockField(blockText, 'DIFFERENCES', allFields.slice(5));
+      }
+      const impactAnalysis = extractBlockField(blockText, 'IMPACT ANALYSIS', allFields.slice(6)) || 'None';
+      const detectedChanges = extractBlockField(blockText, 'DETECTED_CHANGES', allFields.slice(7)) || 'None';
+      const classificationRaw = extractBlockField(blockText, 'CLASSIFICATION', allFields.slice(8)).split('\n')[0].trim().toUpperCase();
+      const reason = extractBlockField(blockText, 'REASON', allFields.slice(9));
+      const targetFileRaw = extractBlockField(blockText, 'TARGET_FILE', allFields.slice(10)).split('\n')[0].trim();
+      const locatorUpdatesRaw = extractBlockField(blockText, 'LOCATOR_UPDATES', allFields.slice(11));
+      const configUpdatesRaw = extractBlockField(blockText, 'CONFIG_UPDATES', allFields.slice(12));
+      const envUpdatesRaw = extractBlockField(blockText, 'ENV_UPDATES', allFields.slice(13));
+      const proposedCodeRaw = extractBlockField(blockText, 'PROPOSED_CODE', ['PATCH_DIFF', 'WHY_NEEDED', 'PROPOSED_CODE_OPT2', 'PATCH_DIFF_OPT2', 'WHY_NEEDED_OPT2']);
+      const patchDiffRaw = extractBlockField(blockText, 'PATCH_DIFF', ['WHY_NEEDED', 'PROPOSED_CODE_OPT2', 'PATCH_DIFF_OPT2', 'WHY_NEEDED_OPT2']);
+      const whyNeededRaw = extractBlockField(blockText, 'WHY_NEEDED', ['PROPOSED_CODE_OPT2', 'PATCH_DIFF_OPT2', 'WHY_NEEDED_OPT2']);
+      const proposedCodeOpt2Raw = extractBlockField(blockText, 'PROPOSED_CODE_OPT2', ['PATCH_DIFF_OPT2', 'WHY_NEEDED_OPT2']);
+      const patchDiffOpt2Raw = extractBlockField(blockText, 'PATCH_DIFF_OPT2', ['WHY_NEEDED_OPT2']);
+      const whyNeededOpt2Raw = extractBlockField(blockText, 'WHY_NEEDED_OPT2', []);
 
       const classification = classificationRaw.includes('MODIFY') ? 'MODIFY'
         : classificationRaw.includes('ADD') ? 'ADD'
-        : classificationRaw.includes('DELETED') || classificationRaw.includes('DELETE') ? 'DELETED'
-        : classificationRaw.includes('REVIEW') ? 'REVIEW'
-        : 'IN_SYNC';
+          : classificationRaw.includes('DELETED') || classificationRaw.includes('DELETE') ? 'DELETED'
+            : classificationRaw.includes('REVIEW') ? 'REVIEW'
+              : 'IN_SYNC';
 
-      const codeChangesRequired = codeChangesRaw.toLowerCase().startsWith('yes') ? 'Yes' : 'No';
+      const codeChangesRequired = (classification === 'MODIFY' || classification === 'ADD') ? 'Yes' : 'No';
 
       const action: Suggestion['action'] =
         classification === 'MODIFY' ? 'MODIFY' :
-        classification === 'ADD' ? 'ADD' :
-        classification === 'DELETED' ? 'REMOVE' :
-        'NONE';
+          classification === 'ADD' ? 'ADD' :
+            classification === 'DELETED' ? 'REMOVE' :
+              'NONE';
 
       const normId = normalizeRequirementId(blockId);
-      const matchedTest = tests.find(t => t.requirementIds.map(normalizeRequirementId).includes(normId));
+      const diff = reqDiffs.get(normId);
+      const matchedTest = tests.find(t => t.requirementIds.map(normalizeRequirementId).includes(normId) || t.title.toUpperCase() === blockId.toUpperCase());
 
       // Resolve target file path
       let targetPath: string | undefined;
@@ -1346,42 +2142,42 @@ function parseAndHydrateSuggestions(
       if (!targetPath) targetPath = matchedTest?.filePath;
       if (!targetPath) targetPath = guessFilePath(blockId, getReqTitle(blockId), existingFiles);
 
-      // Parse proposed code — also extract PATCH_DIFF and WHY_NEEDED sections if present.
-      // The AI may embed them inside PROPOSED_CODE when classifying MODIFY changes.
       let proposedCode: string | undefined;
       let patchDiff: string | undefined;
       let whyNeeded: string | undefined;
+      let proposedCodeOpt2: string | undefined;
+      let patchDiffOpt2: string | undefined;
+      let whyNeededOpt2: string | undefined;
 
       if (proposedCodeRaw && proposedCodeRaw.trim().toLowerCase() !== 'none' && proposedCodeRaw.trim() !== '') {
-        const rawFull = proposedCodeRaw.trim();
+        proposedCode = escapeTestTitlesInCode(proposedCodeRaw.trim());
+      }
+      if (patchDiffRaw && patchDiffRaw.trim().toLowerCase() !== 'none' && patchDiffRaw.trim() !== '') {
+        patchDiff = patchDiffRaw.trim();
+      }
+      if (whyNeededRaw && whyNeededRaw.trim().toLowerCase() !== 'none' && whyNeededRaw.trim() !== '') {
+        whyNeeded = whyNeededRaw.trim();
+      }
 
-        // Extract PATCH_DIFF block (everything between PATCH_DIFF: and WHY_NEEDED: or end)
-        const patchDiffMatch = rawFull.match(/PATCH_DIFF:\s*\n([\s\S]*?)(?=WHY_NEEDED:|$)/i);
-        const whyNeededMatch = rawFull.match(/WHY_NEEDED:\s*([^\n]+)/i);
-
-        if (patchDiffMatch) {
-          patchDiff = patchDiffMatch[1].trim();
-        }
-        if (whyNeededMatch) {
-          whyNeeded = whyNeededMatch[1].trim();
-        }
-
-        // The executable code is everything before PATCH_DIFF (or the whole thing if absent)
-        const executableCode = rawFull.replace(/PATCH_DIFF:[\s\S]*$/i, '').trim();
-        if (executableCode && executableCode.toLowerCase() !== 'none') {
-          proposedCode = escapeTestTitlesInCode(executableCode);
-        }
+      if (proposedCodeOpt2Raw && proposedCodeOpt2Raw.trim().toLowerCase() !== 'none' && proposedCodeOpt2Raw.trim() !== '') {
+        proposedCodeOpt2 = escapeTestTitlesInCode(proposedCodeOpt2Raw.trim());
+      }
+      if (patchDiffOpt2Raw && patchDiffOpt2Raw.trim().toLowerCase() !== 'none' && patchDiffOpt2Raw.trim() !== '') {
+        patchDiffOpt2 = patchDiffOpt2Raw.trim();
+      }
+      if (whyNeededOpt2Raw && whyNeededOpt2Raw.trim().toLowerCase() !== 'none' && whyNeededOpt2Raw.trim() !== '') {
+        whyNeededOpt2 = whyNeededOpt2Raw.trim();
       }
 
       // Parse locator/config/env updates from this block
       const locatorUpdates = parseBlockKeyValues(locatorUpdatesRaw);
-      const configUpdates  = parseBlockKeyValues(configUpdatesRaw);
-      const envUpdates     = parseBlockKeyValues(envUpdatesRaw);
+      const configUpdates = parseBlockKeyValues(configUpdatesRaw);
+      const envUpdates = parseBlockKeyValues(envUpdatesRaw);
 
       // Build the description (shown in terminal)
       const noDiff = differencesFound.trim().toLowerCase() === 'no differences detected.' ||
-                     differencesFound.trim().toLowerCase() === 'none' ||
-                     differencesFound.trim() === '';
+        differencesFound.trim().toLowerCase() === 'none' ||
+        differencesFound.trim() === '';
       const description = [
         `• Requirement:\n  ${requirementText.replace(/\n/g, '\n  ')}`,
         `• Implementation:\n  ${implementationSummary.replace(/\n/g, '\n  ')}`,
@@ -1404,14 +2200,19 @@ function parseAndHydrateSuggestions(
         proposedCode,
         patchDiff,
         whyNeeded,
+        proposedCodeOpt2,
+        patchDiffOpt2,
+        whyNeededOpt2,
         requirementText,
         implementationSummary,
         differencesFound: noDiff ? 'No differences detected.' : differencesFound,
         impactAnalysis,
         codeChangesRequired,
+        classification,
+        detectedChanges: (diff ? formatDetectedChanges(diff) : (detectedChanges || 'None')),
         locatorUpdates: locatorUpdates.length > 0 ? locatorUpdates.map(u => ({ key: u.key, value: u.value })) : undefined,
-        configUpdates:  configUpdates.length > 0  ? configUpdates.map(u => ({ key: u.key, value: u.value })) : undefined,
-        envUpdates:     envUpdates.length > 0     ? envUpdates.map(u => ({ key: u.key, value: u.value })) : undefined,
+        configUpdates: configUpdates.length > 0 ? configUpdates.map(u => ({ key: u.key, value: u.value })) : undefined,
+        envUpdates: envUpdates.length > 0 ? envUpdates.map(u => ({ key: u.key, value: u.value })) : undefined,
       });
     }
   } else {
@@ -1456,8 +2257,8 @@ function parseAndHydrateSuggestions(
     const modifiedReqs = parseLines(sections['MODIFIED:']);
     const deletedReqs = parseLines(sections['DELETED:']);
     const locatorUpdates = parseKV(sections['LOCATOR_UPDATES:']);
-    const configUpdates  = parseKV(sections['CONFIG_UPDATES:']);
-    const envUpdates     = parseKV(sections['ENV_UPDATES:']);
+    const configUpdates = parseKV(sections['CONFIG_UPDATES:']);
+    const envUpdates = parseKV(sections['ENV_UPDATES:']);
     const newTestCode = escapeTestTitlesInCode(sections['NEW_TEST_CODE:'] || '');
     const modifiedTestCode = escapeTestTitlesInCode(sections['MODIFIED_TEST_CODE:'] || '');
 
@@ -1471,19 +2272,23 @@ function parseAndHydrateSuggestions(
     for (const item of inSync) {
       const normId = normalizeRequirementId(item.id);
       const mt = tests.find(t => t.requirementIds.map(normalizeRequirementId).includes(normId));
-      suggestions.push({ requirementId: item.id, action: 'NONE', title: getReqTitle(item.id),
+      suggestions.push({
+        requirementId: item.id, action: 'NONE', title: getReqTitle(item.id),
         description: item.reason || `Covered by ${item.id}.`, filePath: mt?.filePath, testTitle: mt?.title,
-        startLine: mt?.startLine, endLine: mt?.endLine });
+        startLine: mt?.startLine, endLine: mt?.endLine
+      });
     }
     for (const item of newReqs) {
       const tc = findMatchingTestCase(item.id, allTestCases);
       const title = getReqTitle(item.id);
       let fp = item.filePath;
       if (fp) { const bn = path.basename(fp); const mf = existingFiles.find(f => path.basename(f) === bn); fp = mf || (fp.endsWith('.spec.ts') ? path.join('tests', fp).replace(/\\/g, '/') : undefined); }
-      suggestions.push({ requirementId: item.id, action: 'ADD', title,
+      suggestions.push({
+        requirementId: item.id, action: 'ADD', title,
         description: `• Why this is needed: ${item.reason || `Requirement ${item.id} is missing from the test script.`}\n• Code updates: Adding a new test block for ${title}`,
         filePath: fp || guessFilePath(item.id, title, existingFiles),
-        proposedCode: tc?.fullText, testTitle: tc?.title });
+        proposedCode: tc?.fullText, testTitle: tc?.title
+      });
     }
     for (const item of modifiedReqs) {
       const tc = findMatchingTestCase(item.id, allTestCases);
@@ -1492,21 +2297,25 @@ function parseAndHydrateSuggestions(
       const mt = tests.find(t => t.requirementIds.map(normalizeRequirementId).includes(normId) || (tc && t.title === tc.title));
       let fp = item.filePath;
       if (fp) { const bn = path.basename(fp); const mf = existingFiles.find(f => path.basename(f) === bn); fp = mf || (fp.endsWith('.spec.ts') ? path.join('tests', fp).replace(/\\/g, '/') : undefined); }
-      suggestions.push({ requirementId: item.id, action: 'MODIFY', title,
+      suggestions.push({
+        requirementId: item.id, action: 'MODIFY', title,
         description: `• Why this is needed: ${item.reason || `Test for ${item.id} needs updating.`}\n• Code updates: Modifying the test block.`,
         filePath: fp || mt?.filePath || guessFilePath(item.id, title, existingFiles),
         testTitle: mt?.title || tc?.title, proposedCode: tc?.fullText,
         startLine: mt?.startLine, endLine: mt?.endLine,
-        originalCode: mt?.requirementBlocks?.find(b => normalizeRequirementId(b.id) === normId)?.code || mt?.fullText });
+        originalCode: mt?.requirementBlocks?.find(b => normalizeRequirementId(b.id) === normId)?.code || mt?.fullText
+      });
     }
     for (const item of deletedReqs) {
       const normId = normalizeRequirementId(item.id);
       const mt = tests.find(t => t.requirementIds.map(normalizeRequirementId).includes(normId) || t.title.includes(item.id));
-      suggestions.push({ requirementId: item.id, action: 'REMOVE', title: `Orphan test: ${item.id}`,
+      suggestions.push({
+        requirementId: item.id, action: 'REMOVE', title: `Orphan test: ${item.id}`,
         description: `• Why this is needed: ${item.reason || `Requirement ${item.id} not in the document.`}\n• Code updates: Removing the corresponding test block.`,
         filePath: mt?.filePath, testTitle: mt?.title,
         startLine: mt?.startLine, endLine: mt?.endLine,
-        originalCode: mt?.requirementBlocks?.find(b => b.id === item.id)?.code || mt?.fullText });
+        originalCode: mt?.requirementBlocks?.find(b => b.id === item.id)?.code || mt?.fullText
+      });
     }
     // Route locator/config/env updates in fallback mode
     const reqIdToIndex = new Map<string, number>();
@@ -1530,11 +2339,15 @@ function parseAndHydrateSuggestions(
     if ((s.action === 'NONE' || s.action === 'MODIFY') && s.filePath) {
       const correctFile = guessFilePath(s.requirementId, s.title, existingFiles, s.filePath);
       if (path.basename(s.filePath) !== path.basename(correctFile)) {
-        updatedSuggestions.push({ ...s, action: 'REMOVE',
-          description: `• Why this is needed: Requirement ${s.requirementId} is in the wrong spec file (${path.basename(s.filePath)}).\n• Code updates: Removing the test from ${path.basename(s.filePath)}.` });
-        updatedSuggestions.push({ ...s, action: 'ADD', filePath: correctFile,
+        updatedSuggestions.push({
+          ...s, action: 'REMOVE',
+          description: `• Why this is needed: Requirement ${s.requirementId} is in the wrong spec file (${path.basename(s.filePath)}).\n• Code updates: Removing the test from ${path.basename(s.filePath)}.`
+        });
+        updatedSuggestions.push({
+          ...s, action: 'ADD', filePath: correctFile,
           description: `• Why this is needed: Requirement ${s.requirementId} belongs in ${path.basename(correctFile)}.\n• Code updates: Adding the test to ${path.basename(correctFile)}.`,
-          testTitle: `TS-${s.requirementId.replace(/^\D+/, '')}: Verify ${s.title}` });
+          testTitle: `TS-${s.requirementId.replace(/^\D+/, '')}: Verify ${s.title}`
+        });
       } else {
         updatedSuggestions.push(s);
       }
@@ -1572,6 +2385,14 @@ function guessFilePath(reqId: string, title: string, existingFiles: string[], de
   if (hasIdPattern) {
     const dir = existingFiles.length > 0 ? path.dirname(existingFiles[0]) : 'tests';
     return path.join(dir, `${reqId.toUpperCase()}.spec.ts`).replace(/\\/g, '/');
+  }
+
+  // If the requirement is already mapped to an existing spec file, keep it there.
+  if (defaultPath) {
+    const resolvedDefault = path.resolve(defaultPath);
+    if (existingFiles.some(f => path.resolve(f) === resolvedDefault)) {
+      return defaultPath.replace(/\\/g, '/');
+    }
   }
 
   // Layer 2: Match keywords from requirement ID + title against the ACTUAL
@@ -1673,6 +2494,23 @@ async function analyzeWithGemini(
     "ROLE: You are a senior QA automation engineer.",
     "Your sole responsibility is to sync Playwright test scripts with a requirements document.",
     "",
+    "═══ ATOMIC WORD-LEVEL ANALYSIS METHODOLOGY ═══",
+    "CRITICAL: You must perform true atomic, word-level analysis on the entire Requirement Document.",
+    "- Analyze every Title, Goal, Requirement, and Expected Result individually. NEVER merge these sections together. Each section must be analyzed independently.",
+    "- Read the complete Requirement Document word-by-word, line-by-line, and statement-by-statement before starting the comparison.",
+    "- Detect every added, removed, or modified word, token, sentence, line, or section, even if only a single character or word changes.",
+    "- Identify exactly where the change occurred (Title, Goal, Requirement, or Expected Result).",
+    "- Compare every atomic statement with the corresponding Playwright implementation.",
+    "- Use the semantic meaning of each section:",
+    "    Requirement: maps to executable behavior.",
+    "    Goal: maps to the purpose of the test.",
+    "    Expected Result: maps to the expected outcome.",
+    "    Title: maps to the test scope and mapping.",
+    "- If a Goal, Title, or Expected Result changes, determine whether the existing test still satisfies the new intent.",
+    "- If the change affects executable behavior (e.g. changes requirements, steps, actions, or expected assertions): classify as MODIFY and suggest the minimal code changes.",
+    "- If only documentation, descriptions, goals, or naming changed (i.e. existing test code execution still fully satisfies the new intent): classify as REVIEW and explain why no code change is required.",
+    "- Never ignore or skip any change, regardless of how small it is.",
+    "",
     "═══ ANALYSIS METHODOLOGY: INDIVIDUAL REQUIREMENT LEVEL ═══",
     "CRITICAL: You MUST analyze requirements at the INDIVIDUAL REQUIREMENT LEVEL — not at the feature or scenario level.",
     "Every requirement is an independent functional requirement. Treat it as such.",
@@ -1695,18 +2533,16 @@ async function analyzeWithGemini(
     "    A specific interaction (button triggers modal, toggle changes state, form submits)",
     "- Label each atomic check: [A1], [A2], [A3], ...",
     "- Treat each [Ax] as a separate, independent verification point.",
-    "- Coverage is complete ONLY if every [A1]...[AN] has its own Playwright action or assertion.",
-    "- If any atomic check has no corresponding Playwright line, report it by its label ('[A3] missing')",
-    "  and classify as MODIFY.",
-    "- FORBIDDEN: Using one assertion to satisfy multiple independent atomic checks unless it",
-    "  explicitly and demonstrably validates all of them simultaneously.",
+    "- Treat Playwright actions (.click(), .fill(), .goto(), .press(), .selectOption(), .hover()) as valid coverage for interaction/action-based requirement statements.",
+    "- Treat expect(...) assertions as valid coverage for outcome/assertion-based requirement statements.",
+    "- Use cumulative coverage from multiple executable lines instead of requiring one explicit assertion per sentence. If the overall business behavior or scenario described by the requirement is fully validated and exercised by a sequence of Playwright actions and assertions, it is covered.",
+    "- If any atomic check has no corresponding executable coverage (either direct or cumulative), report it by its label ('[A3] missing') and classify as MODIFY.",
     "",
     "Stage 3 – Per-Requirement Executable Coverage Check (Mandatory)",
     "- Using the atomic checks [A1]...[AN] from Stage 2, scan the matched test code line-by-line.",
-    "- For each atomic check, find the specific Playwright line that covers it.",
-    "- A requirement is covered ONLY if there is a specific expect(...) assertion or Playwright action",
-    "  (.click(), .fill(), .check(), toHaveURL(), toBeVisible(), toHaveText(), toBeEnabled(), etc.) that directly validates it.",
-    "- If any atomic check has no corresponding executable Playwright line, report it as a difference.",
+    "- For each atomic check, find the specific Playwright line or lines that cover it.",
+    "- A requirement is covered if there is a specific expect(...) assertion, Playwright action, or sequence of executable lines that directly validates it.",
+    "- If any atomic check has no corresponding executable Playwright line or cumulative action/assertion, report it as a difference.",
     "FORBIDDEN — these do NOT count as coverage:",
     "  ✗ The test navigates to the same page",
     "  ✗ The test file covers the same feature",
@@ -1715,30 +2551,34 @@ async function analyzeWithGemini(
     "  ✗ The requirement is semantically similar to a covered one",
     "  ✗ The same scenario is exercised at a higher level",
     "Do NOT report as differences (setup/prerequisites — not business requirements):",
-    "  * Opening the website / navigating to the base URL",
-    "  * Searching for a product",
-    "  * Navigating to a page (PDP, Cart, Wishlist, Category)",
-    "  * Selecting a product to reach the required page",
-    "  * Visual setup, dismissing popups/overlays, or hydration delays",
-    "  * Minor non-functional wording variations or document typos",
+    "  * Initial website navigation or base URL navigation.",
+    "  * Intermediate user actions required to reach the target state or page.",
+    "  * Locating or selecting elements as a prerequisite action.",
+    "  * Visual setup, popups/overlay dismissal helpers, or page hydration/settling delays.",
+    "  * Note: Do NOT ignore any wording variations or typos; detect every word-level, line-level and token-level change no matter how small.",
     "",
     "Stage 4 – Impact Analysis",
     "- State explicitly: does the existing test behavior satisfy every atomic check of this requirement?",
     "- If any atomic check [Ax] is absent from the test, the behavior does NOT satisfy the requirement.",
     "",
     "Stage 5 – Classification (atomic check level)",
-    "- IN_SYNC : Every atomic check [A1]…[AN] has a corresponding explicit Playwright line in the test. Minor wording, prerequisites, and typos are IN_SYNC.",
+    "- IN_SYNC : Every atomic check [A1]…[AN] has a corresponding explicit Playwright line in the test. Wording, formatting, and spelling must match exactly.",
     "- REVIEW  : Differences detected (e.g. extra test steps from deleted requirement lines), but the executable Playwright behavior still satisfies every atomic check. Report every difference. No code changes needed.",
     "- MODIFY  : (a) One or more atomic checks [Ax] have no corresponding Playwright assertion/action, OR (b) a test exists for the feature but does NOT contain Playwright logic covering every atomic check of this individual requirement. Specify the exact missing atomic check label and required code.",
     "- ADD     : This specific requirement has no matching test block at all.",
-    "- DELETED : Test exists but the requirement no longer exists.",
+    "- DELETED : The requirement ID is in the DELETED REQUIREMENT IDS list. Action must be REMOVE.",
     "",
     "Stage 6 – Code Generation (MINIMAL PATCH ONLY)",
+    "- You MUST generate TWO distinct, fully compilable, optimized, and robust implementation options (Option 1 and Option 2) for any added or modified requirements.",
+    "- BOTH options must be completely working and follow all Playwright guard rails (no hard waits, reuse variables, correct locator reuse/definition).",
+    "- The two options must use different approaches. For example, Option 1 can use standard web-first assertions or primary selectors, and Option 2 can use sub-container selectors, alternative wait structures, or different evaluation matches.",
+    "- NEVER output a simplified, incomplete, or dummy alternative for Option 2. Both options must be production-ready and of equal quality.",
     "Before writing any code, run this checklist IN ORDER:",
     "  STEP 0 — LOCATOR CHECK: Look up every locator the patch uses in ALL EXISTING LOCATOR KEYS.",
     "    If the locator EXISTS → use the existing key. Do NOT add a duplicate.",
     "    If the locator is MISSING → emit a separate LOCATOR_UPDATES entry BEFORE the test patch.",
     "    Never reference a locator that is not defined in the locator file.",
+    "  F16 — NO VARIABLE REDECLARATIONS: Scan the EXISTING TEST CODE before declaring any variable. If `const element`, `const selector`, `const targetContainer` etc. are already declared in the same test body, DO NOT redeclare them. Reuse the existing variable.",
     "  STEP 1 — PATCH SCOPE: Identify only the exact lines that are missing. Do NOT regenerate the",
     "    entire test function, describe block, imports, or helpers. Output only the missing lines.",
     "  STEP 2 — ASSERTION SELECTION: Use the most precise official Playwright assertion:",
@@ -1751,23 +2591,28 @@ async function analyzeWithGemini(
     "  STEP 5 — COMPILE CHECK: Mentally verify that the TypeScript is syntactically correct.",
     "    All variables used must be declared. No duplicate let/const declarations.",
     "OUTPUT for MODIFY: output ONLY the minimal missing assertions/actions for each uncovered [Ax].",
-    "OUTPUT for ADD: output a complete new test block only (no duplicate helpers or imports).",
+    "OUTPUT for ADD: Output a complete working implementation including imports, locators (listed in LOCATOR_UPDATES), helper methods, assertions, and the full Playwright test. The generated code must be complete, robust, and ready to run.",
     "Never generate code for REVIEW or IN_SYNC.",
     "UNIFIED DIFF (mandatory for MODIFY): output a PATCH_DIFF block in standard unified diff format",
     "  @@ -N,M +N,M @@ with 2-3 lines of context, then WHY_NEEDED: <which [Ax] this fixes>.",
     "",
     "═══ NEWLY ADDED AND MODIFIED REQUIREMENT DETECTION ═══",
-    "- A requirement is newly added or modified if it has no specific executable assertion at the individual requirement level.",
+    "- Read the complete Requirement Document word-by-word, line-by-line, and statement-by-statement before starting the comparison.",
+    "- Detect every added, removed, or modified word, token, sentence, line, or section (Title, Goal, Requirement, Expected Result), even if only a single character or word changes.",
+    "- If a change occurred in a Goal, Title, or Expected Result, determine whether the existing test still satisfies the new intent.",
+    "  - If only documentation, naming, descriptions, goals, or comments changed and the existing executable Playwright code still satisfies the new intent: classify as REVIEW, and suggest updating the comments in the test to match the new wording exactly. Suggest NO code changes.",
+    "  - If the change affects executable behavior (e.g. changes requirements, actions, or expected assertions): classify as MODIFY, and suggest the minimal code changes.",
+    "- Never ignore or skip any change, regardless of how small it is.",
     "- Similar meaning does NOT imply coverage. Detect and report each requirement independently.",
     "- A new requirement related to an existing feature is NOT covered by the existing test for that feature.",
     "- Never assume a requirement is covered because another requirement for the same feature is covered.",
-    "- If a newly added requirement has no specific assertion: classify as MODIFY (if a related test exists) or ADD (if no test at all).",
     "",
     "═══ IMPORTANT RULES ═══",
     "- The Requirement Document is the only source of truth.",
     "- Never invent, restore, or assume missing requirements.",
     "- Never justify IN_SYNC by saying the requirement is implied, similar, or a prerequisite of another.",
     "- Always compare first, then reason.",
+    "- Keep all explanation, reasoning, differences, and missing report fields completely generic and conceptual. Do NOT write specific code examples, code syntax, or Playwright API snippets (e.g. do NOT write 'an assertion like expect(page).toHaveLoadState() is needed') inside the text descriptions. Explain only what business behavior or validation point is missing.",
     "- Every detected difference must appear in the report before the classification is decided.",
     "- The final report must clearly separate:",
     "  1. Requirement",
@@ -1787,6 +2632,14 @@ async function analyzeWithGemini(
     "Every run is a completely independent fresh analysis. There is NO persistent state between runs.",
     "SOURCE OF TRUTH: Only the file contents provided in this prompt — the REQUIREMENTS DOCUMENT,",
     "the EXISTING TEST CODE, and the ADDITIONAL CONTEXT. Nothing else.",
+    "- Use the current test file from disk as the single source of truth.",
+    "- Analyze the current file from disk.",
+    "- Generate the patch from the same file.",
+    "- Apply the exact same patch that was shown in the diff.",
+    "- Never regenerate code after approval.",
+    "- Never suggest or add code that already exists.",
+    "- If the required implementation already exists, mark it as IN_SYNC instead of suggesting a patch.",
+    "- The analysis, diff, and applied code must always match exactly.",
     "FORBIDDEN:",
     "  ✗ Reusing results, mappings, or classifications from any previous run",
     "  ✗ Assuming a requirement is covered because it was covered in a previous run",
@@ -1817,13 +2670,14 @@ async function analyzeWithGemini(
     "- Never generate empty tests, TODO stubs, or placeholders.",
     "- Write complete, functional, runnable Playwright TypeScript code for every new and modified test.",
     "- Follow all Playwright guard rail rules listed in the user prompt (Sections F1–F18).",
+    "- If you cannot generate a complete implementation with high confidence (e.g. missing crucial locators, API context, or business logic), do NOT write placeholder/stub code.",
+    "- Instead, set CLASSIFICATION to MODIFY or ADD, and write a clear explanation of what information is missing in the REASON field.",
+    "- In the PROPOSED_CODE field, write: 'LOW_CONFIDENCE — <explain missing info>' so the user is prompted for approval before proceeding.",
     "",
     "CRITICAL OUTPUT RULES (violations cause syntax errors or runtime failures):",
     "  F15 — NO MARKDOWN FENCES: Never wrap code in ```typescript or ``` blocks.",
     "         PROPOSED_CODE must contain raw TypeScript only. Fences inside a .ts file = syntax error.",
-    "  F16 — NO VARIABLE REDECLARATIONS: Scan the EXISTING TEST CODE before declaring any variable.",
-    "         If `const productTitle`, `const mainImage`, `const searchBox` etc. are already declared",
-    "         in the same test body, DO NOT redeclare them. Reuse the existing variable.",
+    "  F16 — NO VARIABLE REDECLARATIONS: Scan the EXISTING TEST CODE before declaring any variable. If `const element`, `const selector`, `const targetContainer` etc. are already declared in the same test body, DO NOT redeclare them. Reuse the existing variable.",
     "  F17 — NO LOW_CONFIDENCE IN TEST CODE: If a locator is LOW_CONFIDENCE, never use it in an assertion.",
     "         Write a TODO comment instead: `// TODO: add selector to Locators.ts for <element>`.",
     "         LOW_CONFIDENCE selector values cause Playwright runtime errors.",
@@ -1869,48 +2723,122 @@ async function analyzeWithGemini(
     "- Generated code must compile successfully with TypeScript.",
     "- FORBIDDEN: `expect(locator).toHaveCount({ gte: X })` — toHaveCount() only accepts a number.",
     "  CORRECT alternatives: `expect(await locator.count()).toBeGreaterThanOrEqual(X)` or `expect(locator.nth(X-1)).toBeVisible()`.",
+    "- STRICT PLAYWRIGHT RULES:",
+    "  - Generate only valid Playwright TypeScript code using official Playwright APIs.",
+    "  - Never invent or assume Playwright methods, assertions, or matchers.",
+    "  - Examples of invalid APIs that must NEVER be generated:",
+    "    ✗ await expect(page).toHaveLoadState(...)",
+    "    ✗ await expect(page).toBeVisible()",
+    "    ✗ await expect(page).toBeEnabled()",
+    "    ✗ await expect(page).toContainText(...)",
+    "    ✗ await expect(page).toHaveText(...)",
+    "    ✗ page.toBeVisible()",
+    "    ✗ page.clickAndWait()",
+    "    ✗ locator.waitUntilVisible()",
+    "    ✗ page.waitForElement()",
+    "    ✗ page.waitForSelectorAndClick()",
+    "    ✗ page.getByCss()",
+    "    ✗ page.getByXPath()",
+    "    ✗ page.exists()",
+    "    ✗ page.isPresent()",
+    "  - Use only official Playwright APIs:",
+    "    ✅ await page.waitForLoadState('networkidle')",
+    "    ✅ await page.waitForURL(...)",
+    "    ✅ await page.goto(...)",
+    "    ✅ await expect(page).toHaveURL(...)",
+    "    ✅ await expect(locator).toBeVisible()",
+    "    ✅ await expect(locator).toBeHidden()",
+    "    ✅ await expect(locator).toBeEnabled()",
+    "    ✅ await expect(locator).toBeDisabled()",
+    "    ✅ await expect(locator).toHaveText(...)",
+    "    ✅ await expect(locator).toContainText(...)",
+    "    ✅ await expect(locator).toHaveValue(...)",
+    "    ✅ await expect(locator).toHaveCount(...)",
+    "    ✅ await expect(locator).toBeChecked()",
+    "  - expect(page) should only be used with valid page matchers such as toHaveURL() or toHaveTitle().",
+    "  - Visibility, text, state, attributes, values, and similar assertions must always use a Locator, never a Page.",
+    "  - Page loading must always use page.waitForLoadState(), never expect(page).toHaveLoadState().",
+    "  - If you are unsure whether a Playwright API exists, do not generate it.",
   ].join("\n");
 
-  const prompt = buildUserAnalysisPrompt(requirements, tests, rawRdContent, projectRoot, missingLocators, rdChanged, runNonce);
-  const modelsToTry = [
-    'gemini-2.5-flash',
-    'gemini-2.5-pro',
-    'gemini-2.0-flash',
-    'gemini-flash-latest',
-    'gemini-pro-latest'
-  ];
-  let lastError: any = null;
-
-  for (const modelName of modelsToTry) {
+  const cachePath = path.join(projectRoot, '.qa-sync-cache.json');
+  let prevRequirements: Requirement[] = [];
+  if (fs.existsSync(cachePath)) {
     try {
-      console.log(`  → Attempting analysis with ${modelName}...`);
-      const model = genAI.getGenerativeModel({
-        model: modelName,
-        systemInstruction,
-        generationConfig: {
-          temperature: 0.0
-        }
-      });
-      const responseText = await callWithRetry(async () => {
-        const result = await model.generateContent(prompt);
-        return result.response.text();
-      }, 5, 1500);
+      prevRequirements = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  const reqDiffs = compareRequirementDocuments(prevRequirements, requirements);
+  let detectedChangesSection = '';
+  if (reqDiffs.size > 0) {
+    const changeLines: string[] = [];
+    for (const diff of reqDiffs.values()) {
+      if (diff.classification !== 'IN_SYNC') {
+        changeLines.push(`[Requirement ID: ${diff.id}]`);
+        changeLines.push(formatDetectedChanges(diff));
+        changeLines.push(`Suggested classification based on changes: ${diff.classification}`);
+        changeLines.push('');
+      }
+    }
+    if (changeLines.length > 0) {
+      detectedChangesSection = `═══ DETECTED REQUIREMENT CHANGES (COMPARED TO PREVIOUS SUCCESSFUL RUN) ═══\n` +
+        `The local parser has performed an exact comparison with the previous snapshot and detected these changes:\n\n` +
+        changeLines.join('\n') + `\n` +
+        `CRITICAL: You MUST use the exact segment changes and suggested classifications above in your analysis. For every changed requirement listed above, output the changed segments under the DETECTED_CHANGES field in your report blocks exactly as shown. Set CLASSIFICATION to the suggested classification (REVIEW for documentation-only changes, MODIFY/ADD/DELETED as indicated).\n\n`;
+    }
+  }
+
+  let prompt = buildUserAnalysisPrompt(requirements, tests, rawRdContent, projectRoot, missingLocators, rdChanged, runNonce);
+  if (detectedChangesSection) {
+    prompt = detectedChangesSection + '\n' + prompt;
+  }
+  const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const isVerbose = process.env.QA_SYNC_VERBOSE === 'true';
+  if (isVerbose) {
+    console.log(`  → Attempting analysis with ${modelName}...`);
+  }
+  const model = genAI.getGenerativeModel({
+    model: modelName,
+    systemInstruction,
+    generationConfig: {
+      temperature: 0.0
+    }
+  });
+
+  try {
+    const responseText = await callWithRetry(async () => {
+      const result = await model.generateContent(prompt);
+      return result.response.text();
+    }, 2, 2000);
+
+    const isVerbose = process.env.QA_SYNC_VERBOSE === 'true';
+    if (isVerbose) {
       console.log(`  📝 [DEBUG] Raw AI response length: ${responseText.length} chars`);
       const firstBlocks = responseText.match(/---\s*(?:FR|R|TS|TC)-?\d+[A-Z0-9\-]*\s*---/gi);
       console.log(`  📝 [DEBUG] Detected ${firstBlocks ? firstBlocks.length : 0} requirement blocks in AI response.`);
       if (!firstBlocks || firstBlocks.length === 0) {
         console.log(`  📝 [DEBUG] First 500 chars of AI response:\n${responseText.substring(0, 500)}`);
       }
-      const parsed = parseAndHydrateSuggestions(responseText, requirements, tests);
-      console.log(`  📝 [DEBUG] parseAndHydrateSuggestions returned ${parsed.length} suggestions.`);
-      return parsed;
-    } catch (e: any) {
-      console.warn(`  ⚠️ Model ${modelName} failed: ${e.message || e}`);
-      lastError = e;
     }
-  }
 
-  throw lastError || new Error("Failed to analyze with any Gemini model.");
+    const parsed = parseAndHydrateSuggestions(responseText, requirements, tests);
+    if (isVerbose) {
+      console.log(`  📝 [DEBUG] parseAndHydrateSuggestions returned ${parsed.length} suggestions.`);
+    }
+
+    const engine = new CodeGenerationEngine(apiKey, modelName);
+    const testsDir = path.resolve(projectRoot, 'tests');
+    const specFiles = findTestScripts(testsDir);
+    const validRequirementIds = requirements.map(r => r.id);
+    const healed = await engine.validateAndSelfHeal(parsed, requirements, projectRoot, specFiles, validRequirementIds);
+    return healed;
+  } catch (error: any) {
+    console.error(`  ❌ Model ${modelName} failed: ${error.message || error}`);
+    throw error;
+  }
 }
 
 /**

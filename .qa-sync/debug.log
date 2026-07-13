@@ -1,0 +1,622 @@
+[2026-07-12T18:50:57.263Z] Code Generation Engine: Starting validation and self-healing...
+[2026-07-12T18:51:00.082Z] Checking proposed code for FR-1:
+[2026-07-12T18:51:00.083Z] Validating Option 1...
+[2026-07-12T18:51:00.092Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:51:02.961Z] Option 1 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T18:51:02.961Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+[2026-07-12T18:51:03.815Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:51:07.202Z] Option 1 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T18:51:07.203Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+[2026-07-12T18:51:08.191Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:51:11.741Z] Option 1 failed validation after 3 attempts.
+[2026-07-12T18:51:11.742Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(11,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+TypeScript compilation error: tests/navigation.spec.ts(15,54): error TS2339: Property 'container' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+[2026-07-12T18:51:11.742Z] Validating Option 2...
+[2026-07-12T18:51:11.745Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:51:14.647Z] Option 2 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T18:51:14.647Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(11,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+TypeScript compilation error: tests/navigation.spec.ts(15,54): error TS2339: Property 'container' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+[2026-07-12T18:51:15.561Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:51:18.323Z] Option 2 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T18:51:18.323Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(11,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+TypeScript compilation error: tests/navigation.spec.ts(15,54): error TS2339: Property 'container' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+[2026-07-12T18:51:19.245Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:51:22.020Z] Option 2 failed validation after 3 attempts.
+[2026-07-12T18:51:22.021Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(11,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+TypeScript compilation error: tests/navigation.spec.ts(15,54): error TS2339: Property 'container' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+[2026-07-12T18:51:22.022Z] Checking proposed code for FR-21:
+[2026-07-12T18:51:22.023Z] Validating Option 1...
+[2026-07-12T18:51:22.027Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:51:22.028Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:51:22.028Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:51:22.028Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:51:22.029Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:51:22.030Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:51:23.965Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:51:23.965Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:51:23.968Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:26.886Z] Option 1 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T18:51:26.887Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(26,66): error TS2339: Property 'registerLink' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(31,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(32,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(36,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T18:51:29.183Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:51:29.184Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:51:29.185Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:51:29.186Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:51:29.188Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:51:29.189Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:51:31.560Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:51:31.561Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:51:31.564Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:31.565Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:31.565Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:34.631Z] Option 1 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T18:51:34.632Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+Requirement statement [A4] is missing verification/action coverage in the test: "The system shall display a success message upon successful account creation."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(31,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(32,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(38,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(40,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(43,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(44,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(47,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(48,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(51,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(54,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(55,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(57,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(58,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(59,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(61,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(65,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T18:51:36.823Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:51:36.823Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:51:36.824Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:51:36.824Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:51:36.825Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:51:36.825Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:51:38.867Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:51:38.868Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:51:38.871Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:42.102Z] Option 1 failed validation after 3 attempts.
+[2026-07-12T18:51:42.102Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(28,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(29,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(30,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(34,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(36,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(40,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(41,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(44,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(45,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(46,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(47,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(50,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T18:51:42.103Z] Validating Option 2...
+[2026-07-12T18:51:42.105Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:51:42.106Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:51:42.106Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:51:42.106Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:51:42.107Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:51:42.107Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:51:43.941Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:51:43.942Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:51:43.945Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:46.718Z] Option 2 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T18:51:46.718Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(28,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(29,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(30,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(34,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(36,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(40,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(41,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(44,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(45,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(46,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(47,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(50,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T18:51:48.538Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:51:48.539Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:51:48.540Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:51:48.541Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:51:48.541Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:51:48.542Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:51:50.260Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:51:50.261Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:51:50.263Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:53.463Z] Option 2 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T18:51:53.463Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(28,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(29,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(30,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(34,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(36,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(40,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(41,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(44,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(45,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(46,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(47,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(50,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T18:51:55.247Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:51:55.247Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:51:55.248Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:51:55.248Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:51:55.248Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:51:55.249Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:51:57.204Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:51:57.205Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:51:57.207Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:51:59.876Z] Option 2 failed validation after 3 attempts.
+[2026-07-12T18:51:59.877Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(28,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(29,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(30,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(34,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(36,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(40,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(41,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(44,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(45,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(46,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(47,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(50,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T18:59:27.140Z] Code Generation Engine: Starting validation and self-healing...
+[2026-07-12T18:59:29.888Z] Checking proposed code for FR-1:
+[2026-07-12T18:59:29.888Z] Validating Option 1...
+[2026-07-12T18:59:29.892Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:59:32.416Z] Option 1 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T18:59:32.416Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+Requirement statement [A2] is missing verification/action coverage in the test: "The brand logo shall be visible."
+TypeScript compilation error: tests/navigation.spec.ts(8,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+[2026-07-12T18:59:33.220Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:59:35.877Z] Option 1 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T18:59:35.877Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+[2026-07-12T18:59:37.010Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T18:59:39.836Z] Option 1 failed validation after 3 attempts.
+[2026-07-12T18:59:39.836Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(10,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+[2026-07-12T18:59:39.837Z] Validating Option 2...
+[2026-07-12T18:59:42.391Z] Option 2 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T18:59:42.392Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+[2026-07-12T18:59:45.886Z] Option 2 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T18:59:45.887Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+[2026-07-12T18:59:49.691Z] Option 2 failed validation after 3 attempts.
+[2026-07-12T18:59:49.691Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+[2026-07-12T18:59:49.693Z] Checking proposed code for FR-21:
+[2026-07-12T18:59:49.693Z] Validating Option 1...
+[2026-07-12T18:59:49.696Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:59:49.697Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:59:49.697Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:59:49.698Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:59:49.698Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:59:49.699Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:59:51.636Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:59:51.636Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:59:51.639Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:59:54.315Z] Option 1 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T18:59:54.316Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(26,66): error TS2339: Property 'registerLink' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(31,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(32,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(36,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T18:59:56.263Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T18:59:56.264Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T18:59:56.264Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T18:59:56.265Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T18:59:56.266Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T18:59:56.266Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T18:59:58.029Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T18:59:58.029Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T18:59:58.032Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:59:58.032Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T18:59:58.033Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T19:00:01.123Z] Option 1 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T19:00:01.123Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+Requirement statement [A4] is missing verification/action coverage in the test: "The system shall display a success message upon successful account creation."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(31,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(32,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(38,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(40,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(43,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(44,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(47,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(48,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(51,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(54,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(55,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(57,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(58,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(59,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(61,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(65,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T19:00:03.319Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T19:00:03.319Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T19:00:03.320Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T19:00:03.321Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T19:00:03.321Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T19:00:03.321Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T19:00:05.306Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T19:00:05.307Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T19:00:05.309Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T19:00:07.891Z] Option 1 failed validation after 3 attempts.
+[2026-07-12T19:00:07.891Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(28,47): error TS2339: Property 'loginRegisterIcon' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(29,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(30,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(34,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(36,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(40,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(41,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(44,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(45,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(46,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(47,47): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(50,54): error TS2339: Property 'auth' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T19:00:07.891Z] Validating Option 2...
+[2026-07-12T19:00:07.895Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T19:00:07.895Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T19:00:07.896Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T19:00:07.896Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T19:00:07.896Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T19:00:07.897Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T19:00:10.001Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T19:00:10.002Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T19:00:13.225Z] Option 2 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T19:00:13.225Z] Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+Requirement statement [A4] is missing verification/action coverage in the test: "The system shall display a success message upon successful account creation."
+[2026-07-12T19:00:14.857Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T19:00:14.857Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T19:00:14.858Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T19:00:14.859Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T19:00:14.859Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T19:00:14.859Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T19:00:16.852Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T19:00:16.853Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T19:00:19.827Z] Option 2 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T19:00:19.828Z] Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+Requirement statement [A4] is missing verification/action coverage in the test: "The system shall display a success message upon successful account creation."
+[2026-07-12T19:00:21.863Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T19:00:21.864Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T19:00:21.864Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T19:00:21.865Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T19:00:21.866Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T19:00:21.866Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T19:00:23.545Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T19:00:23.546Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T19:00:26.601Z] Option 2 failed validation after 3 attempts.
+[2026-07-12T19:00:26.602Z] Requirement statement [A1] is missing verification/action coverage in the test: "Users shall be able to navigate to the Registration page."
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+Requirement statement [A4] is missing verification/action coverage in the test: "The system shall display a success message upon successful account creation."
+[2026-07-12T19:01:22.369Z] Code Generation Engine: Starting validation and self-healing...
+[2026-07-12T19:01:25.372Z] Checking proposed code for FR-1:
+[2026-07-12T19:01:25.372Z] Validating Option 1...
+[2026-07-12T19:01:25.377Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T19:01:28.388Z] Option 1 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T19:01:28.389Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+Requirement statement [A2] is missing verification/action coverage in the test: "The brand logo shall be visible."
+TypeScript compilation error: tests/navigation.spec.ts(8,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+[2026-07-12T19:01:29.502Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T19:01:33.255Z] Option 1 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T19:01:33.255Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+[2026-07-12T19:01:34.051Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T19:01:37.184Z] Option 1 failed validation after 3 attempts.
+[2026-07-12T19:01:37.185Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(10,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+[2026-07-12T19:01:37.185Z] Validating Option 2...
+[2026-07-12T19:01:37.188Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T19:01:40.300Z] Option 2 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T19:01:40.301Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(10,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+[2026-07-12T19:01:41.117Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T19:01:43.857Z] Option 2 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T19:01:43.857Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(10,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+[2026-07-12T19:01:44.598Z]   [33m* Modified block FR-1 in test: "Homepage Brand Identity" in navigation.spec.ts[0m
+[2026-07-12T19:01:47.341Z] Option 2 failed validation after 3 attempts.
+[2026-07-12T19:01:47.342Z] Requirement statement [A1] is missing verification/action coverage in the test: "The homepage shall load completely."
+TypeScript compilation error: tests/navigation.spec.ts(10,20): error TS2339: Property 'toHaveLoadState' does not exist on type 'MakeMatchers<void, Page, {}>'.
+[2026-07-12T19:01:47.343Z] Checking proposed code for FR-21:
+[2026-07-12T19:01:47.344Z] Validating Option 1...
+[2026-07-12T19:01:47.348Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T19:01:47.349Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T19:01:47.349Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T19:01:47.350Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T19:01:47.350Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T19:01:47.350Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T19:01:49.183Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T19:01:49.183Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T19:01:49.187Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T19:01:52.381Z] Option 1 failed validation (Attempt 1/3). Initiating repair loop...
+[2026-07-12T19:01:52.382Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(24,51): error TS2339: Property 'registerLink' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(27,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(28,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(30,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(31,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(32,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(33,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(35,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+[2026-07-12T19:01:54.632Z]   [32m✨ Added new locator: nav.registerLink -> ''a[href="/register"]:visible''[0m
+[2026-07-12T19:01:54.633Z]   [32m✨ Created parent block and added locator: registration.emailInput -> ''input[name="email"]''[0m
+[2026-07-12T19:01:54.633Z]   [32m✨ Added new locator: registration.passwordInput -> ''input[name="password"]''[0m
+[2026-07-12T19:01:54.634Z]   [32m✨ Added new locator: registration.nameInput -> ''input[name="name"]''[0m
+[2026-07-12T19:01:54.634Z]   [32m✨ Added new locator: registration.submitBtn -> ''button[type="submit"]''[0m
+[2026-07-12T19:01:54.634Z]   [32m✨ Added new locator: registration.successMsg -> ''.success-message''[0m
+[2026-07-12T19:01:57.278Z] [WARN]   [33m⚠️ TypeScript validation failed for Locators.ts — rolling back locator changes.[0m
+[2026-07-12T19:01:57.279Z] [WARN]   [2mconfig/Locators.ts(12,21): error TS1005: ',' expected.
+config/Locators.ts(12,22): error TS1005: ',' expected.
+config/Locators.ts(12,48): error TS1005: ',' expected.
+config/Locators.ts(12,50): error TS1005: ':' expected.
+config/Locators.ts(69,19): error TS1005: ',' expected.
+config/Locators.ts(69,24): error TS1005: ',' expected.
+config/Locators.ts(69,38): error TS1005: ':' expected.
+config/Locators.ts(70,22): error TS1005: ',' expected.
+config/Locators.ts(70,27): error TS1005: ',' expected.
+config/Locators.ts(70,44): error TS1005: ':' expected.
+config/Locators.ts(71,18): error TS1005:[0m
+[2026-07-12T19:01:57.284Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T19:01:57.285Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T19:01:57.286Z]   [32m+ Created new test case for FR-21 in registration.spec.ts[0m
+[2026-07-12T19:02:00.749Z] Option 1 failed validation (Attempt 2/3). Initiating repair loop...
+[2026-07-12T19:02:00.750Z] Duplicate import symbol: 'test' is imported multiple times.
+Duplicate import symbol: 'expect' is imported multiple times.
+Requirement statement [A2] is missing verification/action coverage in the test: "The system shall enforce mandatory field validations (Email, Password, Name)."
+Requirement statement [A3] is missing verification/action coverage in the test: "The password field shall enforce standard complexity rules."
+Requirement statement [A4] is missing verification/action coverage in the test: "The system shall display a success message upon successful account creation."
+TypeScript compilation error: tests/registration.spec.ts(1,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(1,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(4,10): error TS2300: Duplicate identifier 'test'.
+TypeScript compilation error: tests/registration.spec.ts(4,16): error TS2300: Duplicate identifier 'expect'.
+TypeScript compilation error: tests/registration.spec.ts(31,47): error TS2339: Property 'registerLink' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(34,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(37,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(38,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(39,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(42,47): error TS2339: Property 'registerLink' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(45,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(46,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(49,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(52,47): error TS2339: Property 'registerLink' does not exist on type '{ wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }'.
+TypeScript compilation error: tests/registration.spec.ts(54,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(55,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(56,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(58,47): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.
+TypeScript compilation error: tests/registration.spec.ts(61,54): error TS2339: Property 'registration' does not exist on type '{ nav: { wishlistIcon: string; logo: string; searchBox: string; searchSubmit: string; cartButton: string; cartCount: string; menCategory: string; womenCategory: string; giftVouchers: string; }; ... 5 more ...; wishlist: { ...; }; }'.

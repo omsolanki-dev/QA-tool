@@ -22,9 +22,10 @@ export const theSouledStoreLocators = {
     sizeOptions: 'xpath=(//ul[contains(@class, "sizelist")]/li[not(contains(@class, "outstock"))]//span[contains(@class, "sizetext")])[1]',
     addToCartButton: 'xpath=(//button[contains(@class, "btn-danger") or contains(text(), "ADD TO CART") or contains(text(), "Add to cart")])[1]',
     goToCartButton: 'xpath=(//a[contains(@class, "btn-primary") and @href="/cart"] | //a[contains(text(), "GO TO CART") or contains(text(), "Go to cart")])[1]',
-    mainImage: '.pd-main-img img, .product-image-container img, .productImageMain img, .detail-main-image img, img[alt*="product"], .product-img-wrap img, .single-product-image img',
-    thumbnailImages: '.pdp-thumbnail img, .pd-thumbnails img, .thumbnail-list img, .product-thumb img, .carousel-item img, .productImages .swiper-slide img',
+    mainImage: '.VueCarousel-slide-active img, .product-images img, .pdp-images img, .image-gallery img, .pd-main-img img, .productImageMain img',
+    thumbnailImages: '.VueCarousel-dot, .pdp-thumbnail img, .pd-thumbnails img, .thumbnail-list img, .product-thumb img, .carousel-item img, .productImages .swiper-slide img',
     zoomPreview: 'LOW_CONFIDENCE — No specific selector for zoom preview found in locators or context. Manual implementation required.',
+    buyNowButton: 'xpath=(//button[contains(text(), "BUY NOW") or contains(text(), "Buy Now") or contains(@class, "buyNowBtn")])[1]',
   },
   cart: {
     itemContainer: 'xpath=(//*[contains(@class, "leftColBox")])[1]',
